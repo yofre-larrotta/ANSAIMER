@@ -1,0 +1,72 @@
+
+
+
+**Nombre del Proyecto:** Alzheimer (Control Parental)
+
+**Objetivo:** Crear un sistema de control parental compuesto por una aplicación Android, un servidor Node.js y un panel web, para monitorizar y restringir el uso de aplicaciones en un dispositivo Android.
+
+**Componentes:**
+
+1.  **Aplicación Android (Cliente):**
+    *   **Lenguaje:** Kotlin
+    *   **Función Principal:** Actuar como el agente en el dispositivo Android, comunicándose con el servidor Node.js para recibir comandos y enviar información.
+    *   **Funciones:**
+        *   **Conexión WebSocket:** Establece una conexión persistente con el servidor Node.js a través de WebSockets.
+        *   **Obtención de Lista de Aplicaciones:** Recupera la lista de aplicaciones instaladas en el dispositivo y la envía al servidor Node.js en formato JSON.
+        *   **Recepción de Comandos:** Recibe comandos del servidor Node.js, como:
+            *   `OCULTAR_APP`: Oculta el icono de la aplicación del launcher.
+            *   `MOSTRAR_APP`: Muestra el icono de la aplicación en el launcher.
+            *   `MOSTRAR_NOTIFICACIONES`: Permite mostrar las notificaciones de una aplicación específica.
+            *   `OCULTAR_NOTIFICACIONES`: Impide mostrar las notificaciones de una aplicación específica.
+        *   **Ejecución de Comandos:** Ejecuta las acciones correspondientes a los comandos recibidos del servidor.
+        *   **Servicio de Notificaciones (NotificationService):** Un servicio en segundo plano que intercepta las notificaciones y, basándose en la configuración recibida del servidor, decide si mostrarlas o no.
+    *   **Especificaciones:**
+        *   Debe ser compatible con Android 6.0 (API 23) o superior.
+        *   Debe utilizar OkHttp para la comunicación WebSocket.
+        *   Debe implementar un manejo de errores robusto para la conexión WebSocket y la recepción de comandos.
+        *   Debe ser eficiente en el uso de la batería.
+        *   Debe pedir los permisos necesarios al usuario.
+
+2.  **Servidor Node.js (Intermediario):**
+    *   **Lenguaje:** JavaScript
+    *   **Función Principal:** Actuar como intermediario entre la aplicación Android y el panel web, gestionando las conexiones WebSocket y retransmitiendo los mensajes.
+    *   **Funciones:**
+        *   **Gestión de Conexiones WebSocket:** Acepta conexiones WebSocket de la aplicación Android y del panel web.
+        *   **Retransmisión de Mensajes:** Recibe mensajes de la aplicación Android (por ejemplo, la lista de aplicaciones) y los retransmite al panel web.  Recibe comandos del panel web y los retransmite a la aplicación Android.
+    *   **Especificaciones:**
+        *   Debe utilizar la librería `ws` para la gestión de WebSockets.
+        *   Debe ser capaz de gestionar múltiples conexiones simultáneas.
+        *   Debe ser robusto y estable.
+        *   Debe ser fácil de configurar y desplegar.
+
+3.  **Panel Web (Interfaz de Control):**
+    *   **Lenguajes:** HTML, CSS, JavaScript
+    *   **Función Principal:** Proporcionar una interfaz web para que los padres puedan monitorizar y controlar el uso de aplicaciones en el dispositivo Android de sus hijos.
+    *   **Funciones:**
+        *   **Visualización de la Lista de Aplicaciones:** Muestra la lista de aplicaciones instaladas en el dispositivo Android.
+        *   **Control de Notificaciones:** Permite a los padres seleccionar qué aplicaciones pueden mostrar notificaciones y cuáles no.
+        *   **Control de Visibilidad de la Aplicación:** Permite ocultar o mostrar el icono de la aplicación en el dispositivo Android.
+        *   **Comunicación WebSocket:** Se comunica con el servidor Node.js a través de WebSockets para enviar comandos y recibir información.
+    *   **Especificaciones:**
+        *   Debe ser compatible con los navegadores web modernos (Chrome, Firefox, Safari, Edge).
+        *   Debe ser responsivo y adaptable a diferentes tamaños de pantalla.
+        *   Debe ser fácil de usar e intuitivo.
+        *   Debe tener una interfaz de usuario clara y atractiva.
+
+**Funcionalidades Clave:**
+
+*   **Obtención de la lista de aplicaciones instaladas.**
+*   **Ocultar y mostrar la aplicación desde el launcher.**
+*   **Filtrado de notificaciones (Pendiente de Implementación):** Permitir o bloquear las notificaciones de aplicaciones específicas.
+
+**Tecnologías:**
+
+*   **Android:** Kotlin, OkHttp
+*   **Servidor:** Node.js, ws (WebSockets)
+*   **Panel Web:** HTML, CSS, JavaScript
+
+**Próximos Pasos:**
+
+1.  **Implementar la lógica de filtrado de notificaciones en el `NotificationService` de la aplicación Android.**
+2.  **Añadir medidas de seguridad y privacidad a la comunicación WebSocket.**
+3.  **Desarrollar una interfaz de usuario más completa y atractiva para el panel web.*

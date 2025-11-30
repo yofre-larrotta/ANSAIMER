@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
@@ -13,7 +13,9 @@ import {
   Bell, 
   BellOff, 
   Menu,
-  Settings
+  Settings,
+  RefreshCw,
+  Zap
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -24,6 +26,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { fetchDevices, fetchApps, fetchLogs, updateApp } from "@/lib/api";
+import { useWebSocket } from "@/hooks/use-websocket";
 import type { App, ActivityLog, Device } from "@shared/schema";
 
 export default function Dashboard() {
@@ -32,12 +35,27 @@ export default function Dashboard() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  // Fetch devices
-  const { data: devices = [] } = useQuery<Device[]>({
+  // WebSocket connection for real-time updates
+  const { 
+    isConnected: wsConnected, 
+    devices: wsDevices, 
+    apps: wsApps,
+    logs: wsLogs, 
+    sendCommand 
+  } = useWebSocket(selectedDeviceId);
+
+  // Fetch devices (always poll as backup for initial load)
+  const { data: fetchedDevices = [] } = useQuery<Device[]>({
     queryKey: ["devices"],
     queryFn: fetchDevices,
-    refetchInterval: 5000, // Poll every 5 seconds
+    refetchInterval: 5000,
   });
+
+  // Merge devices: prefer WebSocket data, fallback to REST
+  const devices = useMemo(() => {
+    if (wsDevices.length > 0) return wsDevices;
+    return fetchedDevices;
+  }, [wsDevices, fetchedDevices]);
 
   // Auto-select first connected device
   useEffect(() => {
@@ -47,20 +65,32 @@ export default function Dashboard() {
     }
   }, [devices, selectedDeviceId]);
 
-  // Fetch apps for selected device
-  const { data: apps = [] } = useQuery<App[]>({
+  // Fetch apps for selected device (always poll since WebSocket may not have them yet)
+  const { data: fetchedApps = [] } = useQuery<App[]>({
     queryKey: ["apps", selectedDeviceId],
     queryFn: () => fetchApps(selectedDeviceId!),
     enabled: !!selectedDeviceId,
     refetchInterval: 5000,
   });
 
+  // Merge apps: prefer WebSocket data if available, fallback to REST
+  const apps = useMemo(() => {
+    if (wsApps.length > 0) return wsApps;
+    return fetchedApps;
+  }, [wsApps, fetchedApps]);
+
   // Fetch activity logs
-  const { data: logs = [] } = useQuery<ActivityLog[]>({
+  const { data: fetchedLogs = [] } = useQuery<ActivityLog[]>({
     queryKey: ["logs", selectedDeviceId],
     queryFn: () => fetchLogs(selectedDeviceId || undefined),
-    refetchInterval: 3000, // More frequent for logs
+    refetchInterval: 5000,
   });
+
+  // Merge logs: prefer WebSocket data if available (more real-time)
+  const logs = useMemo(() => {
+    if (wsLogs.length > 0) return wsLogs;
+    return fetchedLogs;
+  }, [wsLogs, fetchedLogs]);
 
   // Update app mutation
   const updateAppMutation = useMutation({
@@ -79,33 +109,46 @@ export default function Dashboard() {
     },
   });
 
-  const toggleAppVisibility = (packageName: string, currentState: boolean) => {
-    const app = apps.find(a => a.packageName === packageName);
+  const toggleAppVisibility = (app: App) => {
+    const newHiddenState = !app.isHidden;
+    
     updateAppMutation.mutate({
-      packageName,
-      updates: { isHidden: !currentState },
+      packageName: app.packageName,
+      updates: { isHidden: newHiddenState },
     });
     
     toast({
-      title: `App ${!currentState ? 'Hidden' : 'Visible'}`,
-      description: `${app?.label} is now ${!currentState ? 'hidden' : 'visible'} on the target device.`,
+      title: `App ${newHiddenState ? 'Hidden' : 'Visible'}`,
+      description: `${app.label} is now ${newHiddenState ? 'hidden' : 'visible'} on the target device.`,
     });
   };
 
-  const toggleNotifications = (packageName: string, currentState: boolean) => {
+  const toggleNotifications = (app: App) => {
+    const newState = !app.notificationsEnabled;
+    
     updateAppMutation.mutate({
-      packageName,
-      updates: { notificationsEnabled: !currentState },
+      packageName: app.packageName,
+      updates: { notificationsEnabled: newState },
+    });
+    
+    toast({
+      title: `Notifications ${newState ? 'Enabled' : 'Disabled'}`,
+      description: `${app.label} notifications are now ${newState ? 'enabled' : 'disabled'}.`,
     });
   };
 
-  const filteredApps = apps.filter(app => 
-    app.label.toLowerCase().includes(searchQuery.toLowerCase()) || 
-    app.packageName.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredApps = useMemo(() => {
+    return apps.filter(app => 
+      app.label.toLowerCase().includes(searchQuery.toLowerCase()) || 
+      app.packageName.toLowerCase().includes(searchQuery.toLowerCase())
+    );
+  }, [apps, searchQuery]);
 
-  const currentDevice = devices.find(d => d.deviceId === selectedDeviceId);
-  const isConnected = currentDevice?.isConnected || false;
+  const currentDevice = useMemo(() => {
+    return devices.find(d => d.deviceId === selectedDeviceId);
+  }, [devices, selectedDeviceId]);
+
+  const isDeviceConnected = currentDevice?.isConnected || false;
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col md:flex-row">
@@ -119,27 +162,62 @@ export default function Dashboard() {
         </div>
         
         <nav className="flex-1 p-4 space-y-1">
-          <Button variant="secondary" className="w-full justify-start gap-3 font-medium">
+          <Button variant="secondary" className="w-full justify-start gap-3 font-medium" data-testid="nav-dashboard">
             <Activity className="h-4 w-4" /> Dashboard
           </Button>
-          <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-primary">
+          <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-primary" data-testid="nav-devices">
             <Smartphone className="h-4 w-4" /> Devices
           </Button>
-          <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-primary">
+          <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-primary" data-testid="nav-settings">
             <Settings className="h-4 w-4" /> Settings
           </Button>
         </nav>
+
+        {/* Device Selector */}
+        {devices.length > 0 && (
+          <div className="p-4 border-t border-border">
+            <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2 block">
+              Active Device
+            </label>
+            <div className="space-y-2">
+              {devices.map((device) => (
+                <button
+                  key={device.deviceId}
+                  onClick={() => setSelectedDeviceId(device.deviceId)}
+                  className={cn(
+                    "w-full p-3 rounded-lg text-left transition-all",
+                    selectedDeviceId === device.deviceId
+                      ? "bg-primary/10 border border-primary/20"
+                      : "hover:bg-muted"
+                  )}
+                  data-testid={`device-${device.deviceId}`}
+                >
+                  <div className="flex items-center gap-2">
+                    <div className={cn(
+                      "w-2 h-2 rounded-full",
+                      device.isConnected ? "bg-green-500 animate-pulse" : "bg-red-500"
+                    )} />
+                    <span className="font-medium text-sm truncate">{device.deviceName}</span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="p-4 border-t border-border">
           <Card className="bg-primary/5 border-primary/10 shadow-none">
             <CardContent className="p-4 flex items-center gap-3">
               <div className="relative">
-                <div className={cn("w-3 h-3 rounded-full", isConnected ? "bg-green-500 animate-pulse" : "bg-red-500")} />
+                <div className={cn(
+                  "w-3 h-3 rounded-full",
+                  wsConnected ? "bg-green-500 animate-pulse" : "bg-amber-500"
+                )} />
               </div>
               <div className="flex flex-col">
-                <span className="text-xs font-medium text-muted-foreground">System Status</span>
-                <span className={cn("text-sm font-bold", isConnected ? "text-green-600" : "text-red-600")}>
-                  {isConnected ? "Online" : "Offline"}
+                <span className="text-xs font-medium text-muted-foreground">WebSocket</span>
+                <span className={cn("text-sm font-bold", wsConnected ? "text-green-600" : "text-amber-600")}>
+                  {wsConnected ? "Real-time" : "Polling"}
                 </span>
               </div>
             </CardContent>
@@ -155,7 +233,7 @@ export default function Dashboard() {
           </div>
           <span className="font-heading font-bold text-lg text-primary">CareGuard</span>
         </div>
-        <Button size="icon" variant="ghost">
+        <Button size="icon" variant="ghost" data-testid="mobile-menu">
           <Menu className="h-5 w-5" />
         </Button>
       </header>
@@ -165,35 +243,52 @@ export default function Dashboard() {
         {/* Hero Section */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-heading font-bold text-foreground">Dashboard</h1>
+            <h1 className="text-3xl font-heading font-bold text-foreground">Control Panel</h1>
             <p className="text-muted-foreground mt-1">
-              {currentDevice ? `Managing: ${currentDevice.deviceName}` : "No device connected"}
+              {currentDevice ? `Managing: ${currentDevice.deviceName}` : "Waiting for device connection..."}
             </p>
           </div>
           
           <div className="flex items-center gap-3">
-            {isConnected ? (
-              <Badge variant="secondary" className="gap-2">
-                <Wifi className="h-3 w-3" /> Connected
+            {wsConnected && (
+              <Badge variant="secondary" className="gap-2 bg-green-500/10 text-green-700 border-green-500/20">
+                <Zap className="h-3 w-3" /> Real-time
+              </Badge>
+            )}
+            {isDeviceConnected ? (
+              <Badge variant="secondary" className="gap-2 bg-green-500/10 text-green-700 border-green-500/20">
+                <Wifi className="h-3 w-3" /> Device Online
               </Badge>
             ) : (
               <Badge variant="destructive" className="gap-2">
-                <WifiOff className="h-3 w-3" /> Disconnected
+                <WifiOff className="h-3 w-3" /> Device Offline
               </Badge>
             )}
           </div>
         </div>
 
         {/* Stats Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           <Card className="hover-elevate transition-all duration-300">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Total Apps</CardTitle>
+              <CardTitle className="text-sm font-medium">Devices</CardTitle>
               <Smartphone className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{apps.length}</div>
-              <p className="text-xs text-muted-foreground">Installed on target device</p>
+              <div className="text-2xl font-bold" data-testid="stat-devices">{devices.length}</div>
+              <p className="text-xs text-muted-foreground">
+                {devices.filter(d => d.isConnected).length} online
+              </p>
+            </CardContent>
+          </Card>
+          <Card className="hover-elevate transition-all duration-300">
+            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+              <CardTitle className="text-sm font-medium">Total Apps</CardTitle>
+              <Activity className="h-4 w-4 text-muted-foreground" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold" data-testid="stat-apps">{apps.length}</div>
+              <p className="text-xs text-muted-foreground">Installed on device</p>
             </CardContent>
           </Card>
           <Card className="hover-elevate transition-all duration-300">
@@ -202,17 +297,17 @@ export default function Dashboard() {
               <EyeOff className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{apps.filter(a => a.isHidden).length}</div>
+              <div className="text-2xl font-bold" data-testid="stat-hidden">{apps.filter(a => a.isHidden).length}</div>
               <p className="text-xs text-muted-foreground">Currently restricted</p>
             </CardContent>
           </Card>
           <Card className="hover-elevate transition-all duration-300">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-medium">Notifications</CardTitle>
+              <CardTitle className="text-sm font-medium">Muted Notifications</CardTitle>
               <BellOff className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-2xl font-bold">{apps.filter(a => !a.notificationsEnabled).length}</div>
+              <div className="text-2xl font-bold" data-testid="stat-muted">{apps.filter(a => !a.notificationsEnabled).length}</div>
               <p className="text-xs text-muted-foreground">Silenced applications</p>
             </CardContent>
           </Card>
@@ -237,6 +332,24 @@ export default function Dashboard() {
                 />
               </div>
             </div>
+
+            {apps.length === 0 && (
+              <Card className="p-8 text-center">
+                <div className="flex flex-col items-center gap-4">
+                  <div className="h-16 w-16 rounded-full bg-muted flex items-center justify-center">
+                    <Smartphone className="h-8 w-8 text-muted-foreground" />
+                  </div>
+                  <div>
+                    <h3 className="font-semibold text-lg">No apps found</h3>
+                    <p className="text-muted-foreground text-sm mt-1">
+                      {devices.length === 0 
+                        ? "Connect an Android device to see installed apps"
+                        : "Select a device to view its applications"}
+                    </p>
+                  </div>
+                </div>
+              </Card>
+            )}
 
             <div className="grid grid-cols-1 gap-4">
               <AnimatePresence>
@@ -274,12 +387,15 @@ export default function Dashboard() {
 
                         <div className="flex items-center gap-6">
                           <div className="flex flex-col items-center gap-2">
-                            <span className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">Notifs</span>
+                            <span className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground flex items-center gap-1">
+                              {app.notificationsEnabled ? <Bell className="h-3 w-3" /> : <BellOff className="h-3 w-3" />}
+                              Notifs
+                            </span>
                             <Switch 
                               data-testid={`switch-notifications-${app.id}`}
                               checked={app.notificationsEnabled}
-                              onCheckedChange={() => toggleNotifications(app.packageName, app.notificationsEnabled)}
-                              disabled={!isConnected}
+                              onCheckedChange={() => toggleNotifications(app)}
+                              disabled={!isDeviceConnected || updateAppMutation.isPending}
                             />
                           </div>
                           
@@ -292,8 +408,8 @@ export default function Dashboard() {
                               <Switch 
                                 data-testid={`switch-visibility-${app.id}`}
                                 checked={!app.isHidden}
-                                onCheckedChange={() => toggleAppVisibility(app.packageName, app.isHidden)}
-                                disabled={!isConnected}
+                                onCheckedChange={() => toggleAppVisibility(app)}
+                                disabled={!isDeviceConnected || updateAppMutation.isPending}
                                 className="data-[state=checked]:bg-green-500"
                               />
                               <Eye className={cn("h-4 w-4", !app.isHidden ? "text-green-500" : "text-muted-foreground/30")} />
@@ -310,35 +426,50 @@ export default function Dashboard() {
 
           {/* Right Column: Logs */}
           <div className="lg:col-span-1 space-y-4">
-             <h2 className="text-xl font-heading font-semibold">System Activity</h2>
-             <Card className="h-[600px] flex flex-col bg-card/50 backdrop-blur-sm">
-               <CardContent className="p-0 flex-1">
-                 <ScrollArea className="h-full p-4">
-                   <div className="space-y-4">
-                    {logs.map((log) => (
-                      <div key={log.id} className="flex gap-3 text-sm group" data-testid={`log-${log.id}`}>
-                        <div className="flex flex-col items-center pt-1">
-                          <div className={cn(
-                            "w-2 h-2 rounded-full",
-                            log.type === 'success' && "bg-green-500",
-                            log.type === 'error' && "bg-red-500",
-                            log.type === 'warning' && "bg-yellow-500",
-                            log.type === 'info' && "bg-blue-500",
-                          )} />
-                          <div className="w-px h-full bg-border group-last:hidden mt-1" />
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-heading font-semibold">System Activity</h2>
+              {wsConnected && (
+                <Badge variant="outline" className="text-xs gap-1">
+                  <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
+                  Live
+                </Badge>
+              )}
+            </div>
+            <Card className="h-[600px] flex flex-col bg-card/50 backdrop-blur-sm">
+              <CardContent className="p-0 flex-1">
+                <ScrollArea className="h-full p-4">
+                  {logs.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center h-full text-center">
+                      <RefreshCw className="h-8 w-8 text-muted-foreground mb-2" />
+                      <p className="text-sm text-muted-foreground">No activity yet</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {logs.map((log) => (
+                        <div key={log.id} className="flex gap-3 text-sm group" data-testid={`log-${log.id}`}>
+                          <div className="flex flex-col items-center pt-1">
+                            <div className={cn(
+                              "w-2 h-2 rounded-full",
+                              log.type === 'success' && "bg-green-500",
+                              log.type === 'error' && "bg-red-500",
+                              log.type === 'warning' && "bg-yellow-500",
+                              log.type === 'info' && "bg-blue-500",
+                            )} />
+                            <div className="w-px h-full bg-border group-last:hidden mt-1" />
+                          </div>
+                          <div className="pb-2">
+                            <p className="text-xs text-muted-foreground mb-0.5 font-mono">
+                              {new Date(log.timestamp).toLocaleTimeString()}
+                            </p>
+                            <p className="leading-snug text-foreground/90">{log.message}</p>
+                          </div>
                         </div>
-                        <div className="pb-2">
-                          <p className="text-xs text-muted-foreground mb-0.5 font-mono">
-                            {new Date(log.timestamp).toLocaleTimeString()}
-                          </p>
-                          <p className="leading-snug text-foreground/90">{log.message}</p>
-                        </div>
-                      </div>
-                    ))}
-                   </div>
-                 </ScrollArea>
-               </CardContent>
-             </Card>
+                      ))}
+                    </div>
+                  )}
+                </ScrollArea>
+              </CardContent>
+            </Card>
           </div>
         </div>
       </main>

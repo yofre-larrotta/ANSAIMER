@@ -5,18 +5,30 @@ import { storage } from "./storage";
 import { z } from "zod";
 import { log } from "./index";
 
-// WebSocket client map (deviceId -> WebSocket)
-const deviceConnections = new Map<string, WebSocket>();
+// WebSocket client maps
+const deviceConnections = new Map<string, WebSocket>(); // Android devices
+const webPanelConnections = new Set<WebSocket>(); // Web panel clients
+
+// Broadcast to all web panels
+function broadcastToWebPanels(message: object) {
+  const payload = JSON.stringify(message);
+  webPanelConnections.forEach((ws) => {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(payload);
+    }
+  });
+}
 
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // WebSocket server for Android device communication
+  // WebSocket server for all connections
   const wss = new WebSocketServer({ server: httpServer, path: "/ws" });
 
-  wss.on("connection", async (ws: WebSocket) => {
+  wss.on("connection", async (ws: WebSocket, req) => {
     let deviceId: string | null = null;
+    let isWebPanel = false;
 
     log("New WebSocket connection attempt", "websocket");
 
@@ -25,9 +37,26 @@ export async function registerRoutes(
         const message = JSON.parse(data.toString());
         log(`Received: ${JSON.stringify(message)}`, "websocket");
 
-        // Handle different message types
+        // Web Panel registration
+        if (message.tipo === "webPanel") {
+          isWebPanel = true;
+          webPanelConnections.add(ws);
+          log("Web Panel connected", "websocket");
+          
+          // Send current state to web panel
+          const devices = await storage.getDevices();
+          const logs = await storage.getActivityLogs(undefined, 50);
+          
+          ws.send(JSON.stringify({
+            tipo: "estadoInicial",
+            devices,
+            logs,
+          }));
+          return;
+        }
+
+        // Android device sending app list
         if (message.tipo === "listaDeAplicaciones") {
-          // Android device sending app list
           const aplicaciones = message.aplicaciones;
           
           // Extract or generate device ID
@@ -49,10 +78,10 @@ export async function registerRoutes(
           await storage.updateDeviceConnection(currentDeviceId, true);
           
           // Log connection
-          await storage.createActivityLog({
+          const connectionLog = await storage.createActivityLog({
             deviceId: currentDeviceId,
             type: "success",
-            message: `Device connected: ${currentDeviceId}`,
+            message: `Device connected: ${message.deviceName || currentDeviceId}`,
           });
           
           // Upsert apps
@@ -66,16 +95,66 @@ export async function registerRoutes(
           await storage.upsertApps(appsToInsert);
           
           // Log successful sync
-          await storage.createActivityLog({
+          const syncLog = await storage.createActivityLog({
             deviceId: currentDeviceId,
             type: "info",
             message: `Synced ${aplicaciones.length} applications`,
+          });
+
+          // Notify web panels
+          const updatedApps = await storage.getAppsByDevice(currentDeviceId);
+          const devices = await storage.getDevices();
+          
+          broadcastToWebPanels({
+            tipo: "actualizacion",
+            event: "deviceConnected",
+            deviceId: currentDeviceId,
+            devices,
+            apps: updatedApps,
+            newLogs: [connectionLog, syncLog],
           });
 
           ws.send(JSON.stringify({ 
             status: "ok", 
             message: "Apps received and stored" 
           }));
+        }
+
+        // Web panel sending command
+        if (message.tipo === "comando") {
+          const { deviceId: targetDeviceId, action, packageName } = message;
+          const deviceWs = deviceConnections.get(targetDeviceId);
+          
+          if (deviceWs && deviceWs.readyState === WebSocket.OPEN) {
+            deviceWs.send(JSON.stringify({
+              action,
+              paquete: packageName,
+            }));
+            
+            const commandLog = await storage.createActivityLog({
+              deviceId: targetDeviceId,
+              type: "info",
+              message: `Command sent: ${action} -> ${packageName}`,
+            });
+            
+            broadcastToWebPanels({
+              tipo: "actualizacion",
+              event: "commandSent",
+              newLogs: [commandLog],
+            });
+          } else {
+            const errorLog = await storage.createActivityLog({
+              deviceId: targetDeviceId,
+              type: "warning",
+              message: `Device offline - command queued: ${action}`,
+            });
+            
+            broadcastToWebPanels({
+              tipo: "actualizacion",
+              event: "commandQueued",
+              newLogs: [errorLog],
+            });
+          }
         }
       } catch (error) {
         log(`WebSocket error: ${error}`, "websocket");
@@ -84,14 +163,31 @@ export async function registerRoutes(
     });
 
     ws.on("close", async () => {
+      if (isWebPanel) {
+        webPanelConnections.delete(ws);
+        log("Web Panel disconnected", "websocket");
+        return;
+      }
+      
       if (deviceId) {
         deviceConnections.delete(deviceId);
         await storage.updateDeviceConnection(deviceId, false);
-        await storage.createActivityLog({
+        const disconnectLog = await storage.createActivityLog({
           deviceId,
           type: "error",
           message: `Device disconnected: ${deviceId}`,
         });
+        
+        // Notify web panels
+        const devices = await storage.getDevices();
+        broadcastToWebPanels({
+          tipo: "actualizacion",
+          event: "deviceDisconnected",
+          deviceId,
+          devices,
+          newLogs: [disconnectLog],
+        });
+        
         log(`Device disconnected: ${deviceId}`, "websocket");
       }
     });
@@ -148,38 +244,52 @@ export async function registerRoutes(
       // Send command to Android device via WebSocket
       const deviceWs = deviceConnections.get(deviceId);
       if (deviceWs && deviceWs.readyState === WebSocket.OPEN) {
-        const command: any = {};
-
         if (validatedUpdates.isHidden !== undefined) {
-          command.action = validatedUpdates.isHidden ? "OCULTAR_APP" : "MOSTRAR_APP";
-          command.paquete = packageName;
+          const action = validatedUpdates.isHidden ? "OCULTAR_APP" : "MOSTRAR_APP";
+          deviceWs.send(JSON.stringify({ action, paquete: packageName }));
           
-          await storage.createActivityLog({
+          const cmdLog = await storage.createActivityLog({
             deviceId,
             type: "info",
-            message: `Sending command: ${command.action} -> ${updatedApp.label}`,
+            message: `Sending command: ${action} -> ${updatedApp.label}`,
+          });
+          
+          broadcastToWebPanels({
+            tipo: "actualizacion",
+            event: "appUpdated",
+            app: updatedApp,
+            newLogs: [cmdLog],
           });
         }
 
         if (validatedUpdates.notificationsEnabled !== undefined) {
-          command.action = validatedUpdates.notificationsEnabled ? "MOSTRAR_NOTIFICACIONES" : "OCULTAR_NOTIFICACIONES";
-          command.paquete = packageName;
+          const action = validatedUpdates.notificationsEnabled ? "MOSTRAR_NOTIFICACIONES" : "OCULTAR_NOTIFICACIONES";
+          deviceWs.send(JSON.stringify({ action, paquete: packageName }));
           
-          await storage.createActivityLog({
+          const cmdLog = await storage.createActivityLog({
             deviceId,
             type: "info",
-            message: `Sending command: ${command.action} -> ${updatedApp.label}`,
+            message: `Sending command: ${action} -> ${updatedApp.label}`,
+          });
+          
+          broadcastToWebPanels({
+            tipo: "actualizacion",
+            event: "appUpdated",
+            app: updatedApp,
+            newLogs: [cmdLog],
           });
         }
-
-        if (command.action) {
-          deviceWs.send(JSON.stringify(command));
-        }
       } else {
-        await storage.createActivityLog({
+        const warnLog = await storage.createActivityLog({
           deviceId,
           type: "warning",
           message: `Device offline - command queued for ${updatedApp.label}`,
+        });
+        
+        broadcastToWebPanels({
+          tipo: "actualizacion",
+          event: "commandQueued",
+          newLogs: [warnLog],
         });
       }
 
