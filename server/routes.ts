@@ -31,32 +31,33 @@ export async function registerRoutes(
           const aplicaciones = message.aplicaciones;
           
           // Extract or generate device ID
-          deviceId = message.deviceId || `device_${Date.now()}`;
+          const currentDeviceId = message.deviceId || `device_${Date.now()}`;
+          deviceId = currentDeviceId;
           
           // Store connection
-          deviceConnections.set(deviceId, ws);
+          deviceConnections.set(currentDeviceId, ws);
           
           // Update or create device
-          const existingDevice = await storage.getDevice(deviceId);
+          const existingDevice = await storage.getDevice(currentDeviceId);
           if (!existingDevice) {
             await storage.createDevice({
-              deviceId,
+              deviceId: currentDeviceId,
               deviceName: message.deviceName || "Unknown Device",
             });
           }
           
-          await storage.updateDeviceConnection(deviceId, true);
+          await storage.updateDeviceConnection(currentDeviceId, true);
           
           // Log connection
           await storage.createActivityLog({
-            deviceId,
+            deviceId: currentDeviceId,
             type: "success",
-            message: `Device connected: ${deviceId}`,
+            message: `Device connected: ${currentDeviceId}`,
           });
           
           // Upsert apps
           const appsToInsert = aplicaciones.map((app: any) => ({
-            deviceId,
+            deviceId: currentDeviceId,
             packageName: app.paquete,
             label: app.nombre,
             category: app.category || null,
@@ -66,7 +67,7 @@ export async function registerRoutes(
           
           // Log successful sync
           await storage.createActivityLog({
-            deviceId,
+            deviceId: currentDeviceId,
             type: "info",
             message: `Synced ${aplicaciones.length} applications`,
           });

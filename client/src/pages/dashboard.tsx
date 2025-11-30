@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
   Search, 
@@ -16,103 +17,95 @@ import {
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
-import { MOCK_APPS, AppInfo, LogEntry, INITIAL_LOGS } from "@/lib/mock-data";
 import { cn } from "@/lib/utils";
+import { fetchDevices, fetchApps, fetchLogs, updateApp } from "@/lib/api";
+import type { App, ActivityLog, Device } from "@shared/schema";
 
 export default function Dashboard() {
-  const [isConnected, setIsConnected] = useState(true);
-  const [apps, setApps] = useState<AppInfo[]>(MOCK_APPS);
-  const [logs, setLogs] = useState<LogEntry[]>(INITIAL_LOGS);
   const [searchQuery, setSearchQuery] = useState("");
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
   const { toast } = useToast();
+  const queryClient = useQueryClient();
 
-  // Simulate random incoming logs
+  // Fetch devices
+  const { data: devices = [] } = useQuery<Device[]>({
+    queryKey: ["devices"],
+    queryFn: fetchDevices,
+    refetchInterval: 5000, // Poll every 5 seconds
+  });
+
+  // Auto-select first connected device
   useEffect(() => {
-    const interval = setInterval(() => {
-      if (!isConnected) return;
-      
-      if (Math.random() > 0.8) {
-        const newLog: LogEntry = {
-          id: Date.now().toString(),
-          timestamp: new Date(),
-          type: Math.random() > 0.9 ? 'warning' : 'info',
-          message: Math.random() > 0.5 ? 'Heartbeat received from client' : 'Syncing app status...'
-        };
-        setLogs(prev => [newLog, ...prev].slice(0, 50));
-      }
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [isConnected]);
+    if (!selectedDeviceId && devices.length > 0) {
+      const connectedDevice = devices.find(d => d.isConnected);
+      setSelectedDeviceId(connectedDevice?.deviceId || devices[0].deviceId);
+    }
+  }, [devices, selectedDeviceId]);
 
-  const toggleConnection = () => {
-    setIsConnected(!isConnected);
-    const newLog: LogEntry = {
-      id: Date.now().toString(),
-      timestamp: new Date(),
-      type: !isConnected ? 'success' : 'error',
-      message: !isConnected ? 'WebSocket connection established' : 'WebSocket connection disconnected'
-    };
-    setLogs(prev => [newLog, ...prev]);
+  // Fetch apps for selected device
+  const { data: apps = [] } = useQuery<App[]>({
+    queryKey: ["apps", selectedDeviceId],
+    queryFn: () => fetchApps(selectedDeviceId!),
+    enabled: !!selectedDeviceId,
+    refetchInterval: 5000,
+  });
+
+  // Fetch activity logs
+  const { data: logs = [] } = useQuery<ActivityLog[]>({
+    queryKey: ["logs", selectedDeviceId],
+    queryFn: () => fetchLogs(selectedDeviceId || undefined),
+    refetchInterval: 3000, // More frequent for logs
+  });
+
+  // Update app mutation
+  const updateAppMutation = useMutation({
+    mutationFn: ({ packageName, updates }: { packageName: string; updates: any }) =>
+      updateApp(selectedDeviceId!, packageName, updates),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["apps", selectedDeviceId] });
+      queryClient.invalidateQueries({ queryKey: ["logs", selectedDeviceId] });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to update app settings",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const toggleAppVisibility = (packageName: string, currentState: boolean) => {
+    const app = apps.find(a => a.packageName === packageName);
+    updateAppMutation.mutate({
+      packageName,
+      updates: { isHidden: !currentState },
+    });
     
     toast({
-      title: !isConnected ? "Connected" : "Disconnected",
-      description: !isConnected ? "Successfully connected to device." : "Connection to device lost.",
-      variant: !isConnected ? "default" : "destructive",
+      title: `App ${!currentState ? 'Hidden' : 'Visible'}`,
+      description: `${app?.label} is now ${!currentState ? 'hidden' : 'visible'} on the target device.`,
     });
   };
 
-  const toggleAppVisibility = (packageName: string) => {
-    setApps(prev => prev.map(app => {
-      if (app.packageName === packageName) {
-        const newHiddenState = !app.isHidden;
-        // Add log
-        const log: LogEntry = {
-          id: Date.now().toString(),
-          timestamp: new Date(),
-          type: 'info',
-          message: `Sending command: ${newHiddenState ? 'HIDE_APP' : 'SHOW_APP'} -> ${app.label}`
-        };
-        setLogs(prev => [log, ...prev]);
-        
-        toast({
-          title: `App ${newHiddenState ? 'Hidden' : 'Visible'}`,
-          description: `${app.label} is now ${newHiddenState ? 'hidden' : 'visible'} on the target device.`,
-        });
-        
-        return { ...app, isHidden: newHiddenState };
-      }
-      return app;
-    }));
-  };
-
-  const toggleNotifications = (packageName: string) => {
-    setApps(prev => prev.map(app => {
-      if (app.packageName === packageName) {
-        const newState = !app.notificationsEnabled;
-        // Add log
-        const log: LogEntry = {
-          id: Date.now().toString(),
-          timestamp: new Date(),
-          type: 'info',
-          message: `Sending command: ${newState ? 'SHOW_NOTIFICATIONS' : 'HIDE_NOTIFICATIONS'} -> ${app.label}`
-        };
-        setLogs(prev => [log, ...prev]);
-        
-        return { ...app, notificationsEnabled: newState };
-      }
-      return app;
-    }));
+  const toggleNotifications = (packageName: string, currentState: boolean) => {
+    updateAppMutation.mutate({
+      packageName,
+      updates: { notificationsEnabled: !currentState },
+    });
   };
 
   const filteredApps = apps.filter(app => 
     app.label.toLowerCase().includes(searchQuery.toLowerCase()) || 
     app.packageName.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
+  const currentDevice = devices.find(d => d.deviceId === selectedDeviceId);
+  const isConnected = currentDevice?.isConnected || false;
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col md:flex-row">
@@ -173,18 +166,21 @@ export default function Dashboard() {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h1 className="text-3xl font-heading font-bold text-foreground">Dashboard</h1>
-            <p className="text-muted-foreground mt-1">Manage device applications and permissions.</p>
+            <p className="text-muted-foreground mt-1">
+              {currentDevice ? `Managing: ${currentDevice.deviceName}` : "No device connected"}
+            </p>
           </div>
           
           <div className="flex items-center gap-3">
-             <Button 
-              variant={isConnected ? "destructive" : "default"} 
-              onClick={toggleConnection}
-              className="gap-2 shadow-sm"
-            >
-              {isConnected ? <WifiOff className="h-4 w-4" /> : <Wifi className="h-4 w-4" />}
-              {isConnected ? "Disconnect" : "Connect"}
-            </Button>
+            {isConnected ? (
+              <Badge variant="secondary" className="gap-2">
+                <Wifi className="h-3 w-3" /> Connected
+              </Badge>
+            ) : (
+              <Badge variant="destructive" className="gap-2">
+                <WifiOff className="h-3 w-3" /> Disconnected
+              </Badge>
+            )}
           </div>
         </div>
 
@@ -232,6 +228,7 @@ export default function Dashboard() {
               <div className="relative w-full max-w-xs">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
+                  data-testid="input-search"
                   type="search"
                   placeholder="Search apps..."
                   className="pl-9 bg-card"
@@ -265,11 +262,13 @@ export default function Dashboard() {
                             {app.label.charAt(0)}
                           </div>
                           <div>
-                            <h3 className="font-bold text-base">{app.label}</h3>
+                            <h3 className="font-bold text-base" data-testid={`text-app-${app.id}`}>{app.label}</h3>
                             <p className="text-xs text-muted-foreground font-mono">{app.packageName}</p>
-                            <Badge variant="outline" className="mt-1 text-[10px] px-1.5 py-0 h-5 font-normal text-muted-foreground border-muted-foreground/20">
-                              {app.category}
-                            </Badge>
+                            {app.category && (
+                              <Badge variant="outline" className="mt-1 text-[10px] px-1.5 py-0 h-5 font-normal text-muted-foreground border-muted-foreground/20">
+                                {app.category}
+                              </Badge>
+                            )}
                           </div>
                         </div>
 
@@ -277,8 +276,9 @@ export default function Dashboard() {
                           <div className="flex flex-col items-center gap-2">
                             <span className="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">Notifs</span>
                             <Switch 
+                              data-testid={`switch-notifications-${app.id}`}
                               checked={app.notificationsEnabled}
-                              onCheckedChange={() => toggleNotifications(app.packageName)}
+                              onCheckedChange={() => toggleNotifications(app.packageName, app.notificationsEnabled)}
                               disabled={!isConnected}
                             />
                           </div>
@@ -290,8 +290,9 @@ export default function Dashboard() {
                             <div className="flex items-center gap-2">
                               <EyeOff className={cn("h-4 w-4", app.isHidden ? "text-destructive" : "text-muted-foreground/30")} />
                               <Switch 
+                                data-testid={`switch-visibility-${app.id}`}
                                 checked={!app.isHidden}
-                                onCheckedChange={() => toggleAppVisibility(app.packageName)}
+                                onCheckedChange={() => toggleAppVisibility(app.packageName, app.isHidden)}
                                 disabled={!isConnected}
                                 className="data-[state=checked]:bg-green-500"
                               />
@@ -315,7 +316,7 @@ export default function Dashboard() {
                  <ScrollArea className="h-full p-4">
                    <div className="space-y-4">
                     {logs.map((log) => (
-                      <div key={log.id} className="flex gap-3 text-sm group">
+                      <div key={log.id} className="flex gap-3 text-sm group" data-testid={`log-${log.id}`}>
                         <div className="flex flex-col items-center pt-1">
                           <div className={cn(
                             "w-2 h-2 rounded-full",
@@ -328,7 +329,7 @@ export default function Dashboard() {
                         </div>
                         <div className="pb-2">
                           <p className="text-xs text-muted-foreground mb-0.5 font-mono">
-                            {log.timestamp.toLocaleTimeString()}
+                            {new Date(log.timestamp).toLocaleTimeString()}
                           </p>
                           <p className="leading-snug text-foreground/90">{log.message}</p>
                         </div>
