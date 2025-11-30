@@ -7,6 +7,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.*
 import java.util.concurrent.TimeUnit
 
@@ -47,6 +49,7 @@ class WebSocketManager(
     var onStreamStartRequested: ((String, String) -> Unit)? = null
     var onStreamStopRequested: ((String) -> Unit)? = null
     var onWebRTCSignal: ((String, String, String) -> Unit)? = null
+    var onPairingSuccess: (() -> Unit)? = null
     
     fun connect(serverUrl: String) {
         if (_connectionState.value == ConnectionState.CONNECTING || 
@@ -106,38 +109,68 @@ class WebSocketManager(
     
     private fun handleMessage(text: String) {
         try {
-            val command = json.decodeFromString<ServerCommand>(text)
-            Log.d(TAG, "Parsed command: ${command.action}")
+            val jsonObject = json.decodeFromString<JsonObject>(text)
             
-            when (command.action) {
-                "OCULTAR_APP", "MOSTRAR_APP", 
-                "OCULTAR_NOTIFICACIONES", "MOSTRAR_NOTIFICACIONES",
-                "SYNC_GALLERY" -> {
-                    onCommandReceived?.invoke(command)
+            val status = jsonObject["status"]?.jsonPrimitive?.content
+            if (status == "ok") {
+                val deviceId = jsonObject["deviceId"]?.jsonPrimitive?.content
+                if (deviceId != null) {
+                    Log.d(TAG, "Pairing confirmed with deviceId: $deviceId")
+                    preferencesManager.deviceId = deviceId
+                    onPairingSuccess?.invoke()
                 }
-                "START_STREAM", "iniciarStreaming" -> {
-                    command.sessionId?.let { sessionId ->
-                        command.streamType?.let { streamType ->
-                            onStreamStartRequested?.invoke(sessionId, streamType)
+                return
+            }
+            
+            val tipo = jsonObject["tipo"]?.jsonPrimitive?.content
+            if (tipo != null) {
+                when (tipo) {
+                    "estadoInicial" -> {
+                        Log.d(TAG, "Received initial state from server")
+                        return
+                    }
+                    "actualizacion" -> {
+                        Log.d(TAG, "Received update from server")
+                        return
+                    }
+                }
+            }
+            
+            val action = jsonObject["action"]?.jsonPrimitive?.content
+            if (action != null) {
+                val command = json.decodeFromString<ServerCommand>(text)
+                Log.d(TAG, "Parsed command: ${command.action}")
+                
+                when (command.action) {
+                    "OCULTAR_APP", "MOSTRAR_APP", 
+                    "OCULTAR_NOTIFICACIONES", "MOSTRAR_NOTIFICACIONES",
+                    "SYNC_GALLERY" -> {
+                        onCommandReceived?.invoke(command)
+                    }
+                    "START_STREAM", "iniciarStreaming" -> {
+                        command.sessionId?.let { sessionId ->
+                            command.streamType?.let { streamType ->
+                                onStreamStartRequested?.invoke(sessionId, streamType)
+                            }
                         }
                     }
-                }
-                "STOP_STREAM", "detenerStreaming" -> {
-                    command.sessionId?.let { sessionId ->
-                        onStreamStopRequested?.invoke(sessionId)
+                    "STOP_STREAM", "detenerStreaming" -> {
+                        command.sessionId?.let { sessionId ->
+                            onStreamStopRequested?.invoke(sessionId)
+                        }
                     }
-                }
-                "webrtc_signal" -> {
-                    command.sessionId?.let { sessionId ->
-                        command.payload?.let { payload ->
-                            val signalType = command.streamType ?: "unknown"
-                            onWebRTCSignal?.invoke(sessionId, signalType, payload)
+                    "webrtc_signal" -> {
+                        command.sessionId?.let { sessionId ->
+                            command.payload?.let { payload ->
+                                val signalType = command.streamType ?: "unknown"
+                                onWebRTCSignal?.invoke(sessionId, signalType, payload)
+                            }
                         }
                     }
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to parse message", e)
+            Log.e(TAG, "Failed to parse message: $text", e)
         }
     }
     

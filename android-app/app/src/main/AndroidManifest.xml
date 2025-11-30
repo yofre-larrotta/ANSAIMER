@@ -76,10 +76,6 @@
             android:exported="false"
             android:theme="@style/Theme.CareGuard" />
         
-        <activity
-            android:name=".ui.PermissionsActivity"
-            android:exported="false"
-            android:theme="@style/Theme.CareGuard" />
 
         <service
             android:name=".service.GuardianService"
