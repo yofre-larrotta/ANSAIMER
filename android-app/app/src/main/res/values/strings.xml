@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">CareGuard</string>
+    <string name="notification_channel_name">CareGuard Service</string>
+    <string name="notification_channel_description">Keeps the monitoring service active</string>
+    <string name="notification_title">CareGuard Active</string>
+    <string name="notification_text">Monitoring service is running</string>
+    <string name="btn_scan_qr">Scan QR Code</string>
+    <string name="btn_enter_code">Enter Code Manually</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_disconnected">Disconnected</string>
+    <string name="status_connecting">Connecting...</string>
+    <string name="pairing_title">Device Pairing</string>
+    <string name="pairing_instructions">Scan the QR code from the web panel or enter the pairing code manually</string>
+    <string name="permissions_title">Required Permissions</string>
+    <string name="permissions_camera">Camera access for remote viewing</string>
+    <string name="permissions_microphone">Microphone for audio monitoring</string>
+    <string name="permissions_location">Location for safety tracking</string>
+    <string name="permissions_gallery">Gallery access for photo sync</string>
+    <string name="permissions_notifications">Notifications to keep service active</string>
+    <string name="btn_grant_permissions">Grant Permissions</string>
+    <string name="btn_continue">Continue</string>
+</resources>

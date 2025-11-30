@@ -1,0 +1,382 @@
+package com.careguard.app.service
+
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.database.Cursor
+import android.location.Location
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.net.Uri
+import android.os.BatteryManager
+import android.os.Binder
+import android.os.Build
+import android.os.IBinder
+import android.provider.MediaStore
+import android.util.Base64
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import com.careguard.app.CareGuardApp
+import com.careguard.app.R
+import com.careguard.app.data.*
+import com.careguard.app.ui.MainActivity
+import com.careguard.app.webrtc.WebRTCManager
+import com.careguard.app.websocket.ConnectionState
+import com.careguard.app.websocket.WebSocketManager
+import com.google.android.gms.location.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.StateFlow
+import java.io.ByteArrayOutputStream
+import java.util.UUID
+
+class GuardianService : Service() {
+    
+    companion object {
+        private const val TAG = "GuardianService"
+        private const val LOCATION_INTERVAL = 60000L
+        private const val DEVICE_INFO_INTERVAL = 30000L
+        
+        fun start(context: Context) {
+            val intent = Intent(context, GuardianService::class.java)
+            context.startForegroundService(intent)
+        }
+        
+        fun stop(context: Context) {
+            context.stopService(Intent(context, GuardianService::class.java))
+        }
+    }
+    
+    inner class LocalBinder : Binder() {
+        val service: GuardianService get() = this@GuardianService
+    }
+    
+    private val binder = LocalBinder()
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    
+    private lateinit var preferencesManager: PreferencesManager
+    private lateinit var webSocketManager: WebSocketManager
+    private lateinit var webRTCManager: WebRTCManager
+    private lateinit var fusedLocationClient: FusedLocationProviderClient
+    
+    private var currentLocation: LocationInfo? = null
+    private var mediaProjection: MediaProjection? = null
+    
+    val connectionState: StateFlow<ConnectionState>
+        get() = webSocketManager.connectionState
+    
+    override fun onCreate() {
+        super.onCreate()
+        Log.d(TAG, "Service created")
+        
+        preferencesManager = PreferencesManager(this)
+        webSocketManager = WebSocketManager(preferencesManager)
+        webRTCManager = WebRTCManager(this, webSocketManager)
+        fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
+        
+        setupWebSocketCallbacks()
+        webRTCManager.initialize()
+        
+        registerBatteryReceiver()
+    }
+    
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        Log.d(TAG, "Service started")
+        
+        startForeground(
+            CareGuardApp.NOTIFICATION_ID,
+            createNotification(),
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            } else 0
+        )
+        
+        connectToServer()
+        startLocationUpdates()
+        startDeviceInfoUpdates()
+        
+        return START_STICKY
+    }
+    
+    override fun onBind(intent: Intent?): IBinder = binder
+    
+    override fun onDestroy() {
+        super.onDestroy()
+        Log.d(TAG, "Service destroyed")
+        
+        scope.cancel()
+        webSocketManager.disconnect()
+        webRTCManager.release()
+        
+        try {
+            unregisterReceiver(batteryReceiver)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error unregistering receiver", e)
+        }
+    }
+    
+    private fun createNotification(): Notification {
+        val intent = Intent(this, MainActivity::class.java)
+        val pendingIntent = PendingIntent.getActivity(
+            this, 0, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        
+        return NotificationCompat.Builder(this, CareGuardApp.NOTIFICATION_CHANNEL_ID)
+            .setContentTitle(getString(R.string.notification_title))
+            .setContentText(getString(R.string.notification_text))
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setContentIntent(pendingIntent)
+            .setOngoing(true)
+            .setSilent(true)
+            .build()
+    }
+    
+    private fun setupWebSocketCallbacks() {
+        webSocketManager.onCommandReceived = { command ->
+            handleCommand(command)
+        }
+        
+        webSocketManager.onStreamStartRequested = { sessionId, streamType ->
+            scope.launch {
+                when (streamType) {
+                    "camera" -> webRTCManager.startCameraStream(sessionId)
+                    "microphone" -> webRTCManager.startMicrophoneStream(sessionId)
+                    "screen" -> {
+                        mediaProjection?.let {
+                            webRTCManager.startScreenStream(sessionId, it)
+                        }
+                    }
+                }
+            }
+        }
+        
+        webSocketManager.onStreamStopRequested = { sessionId ->
+            webRTCManager.stopStream()
+        }
+        
+        webSocketManager.onWebRTCSignal = { sessionId, signalType, payload ->
+            webRTCManager.handleWebRTCSignal(sessionId, signalType, payload)
+        }
+    }
+    
+    private fun handleCommand(command: ServerCommand) {
+        Log.d(TAG, "Handling command: ${command.action}")
+        
+        when (command.action) {
+            "SYNC_GALLERY" -> {
+                scope.launch {
+                    syncGallery()
+                }
+            }
+            "OCULTAR_APP", "MOSTRAR_APP" -> {
+                // These would require device admin permissions
+                Log.d(TAG, "App visibility command received: ${command.action} for ${command.packageName}")
+            }
+            "OCULTAR_NOTIFICACIONES", "MOSTRAR_NOTIFICACIONES" -> {
+                Log.d(TAG, "Notification command received: ${command.action} for ${command.packageName}")
+            }
+        }
+    }
+    
+    private fun connectToServer() {
+        val serverUrl = preferencesManager.serverUrl
+        if (serverUrl != null && preferencesManager.isPaired) {
+            webSocketManager.connect(serverUrl)
+            
+            scope.launch {
+                webSocketManager.connectionState.collect { state ->
+                    if (state == ConnectionState.CONNECTED) {
+                        sendInstalledApps()
+                    }
+                }
+            }
+        }
+    }
+    
+    fun setMediaProjection(projection: MediaProjection) {
+        this.mediaProjection = projection
+    }
+    
+    private fun sendInstalledApps() {
+        scope.launch {
+            val apps = getInstalledApps()
+            webSocketManager.sendAppsList(apps)
+        }
+    }
+    
+    private fun getInstalledApps(): List<AppInfo> {
+        val pm = packageManager
+        val apps = mutableListOf<AppInfo>()
+        
+        val packages = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+        
+        for (app in packages) {
+            if (pm.getLaunchIntentForPackage(app.packageName) != null) {
+                val label = pm.getApplicationLabel(app).toString()
+                val category = when {
+                    app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 -> "system"
+                    else -> "user"
+                }
+                
+                apps.add(AppInfo(
+                    packageName = app.packageName,
+                    label = label,
+                    category = category
+                ))
+            }
+        }
+        
+        return apps.sortedBy { it.label }
+    }
+    
+    private suspend fun syncGallery() {
+        Log.d(TAG, "Starting gallery sync")
+        
+        val items = mutableListOf<MediaItem>()
+        
+        val projection = arrayOf(
+            MediaStore.Images.Media._ID,
+            MediaStore.Images.Media.DISPLAY_NAME,
+            MediaStore.Images.Media.SIZE,
+            MediaStore.Images.Media.DATE_ADDED,
+            MediaStore.Images.Media.MIME_TYPE
+        )
+        
+        val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC"
+        
+        contentResolver.query(
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            null,
+            null,
+            sortOrder
+        )?.use { cursor ->
+            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+            val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+            val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
+            val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
+            val mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
+            
+            var count = 0
+            while (cursor.moveToNext() && count < 100) {
+                val id = cursor.getLong(idColumn)
+                val name = cursor.getString(nameColumn)
+                val size = cursor.getLong(sizeColumn)
+                val dateAdded = cursor.getLong(dateColumn)
+                val mimeType = cursor.getString(mimeColumn)
+                
+                val uri = Uri.withAppendedPath(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    id.toString()
+                )
+                
+                val thumbnail = getThumbnailBase64(uri)
+                
+                items.add(MediaItem(
+                    id = id.toString(),
+                    uri = uri.toString(),
+                    type = mimeType ?: "image/jpeg",
+                    name = name,
+                    size = size,
+                    dateAdded = dateAdded * 1000,
+                    thumbnail = thumbnail
+                ))
+                
+                count++
+            }
+        }
+        
+        webSocketManager.sendGallerySync(items, items.size)
+        Log.d(TAG, "Gallery sync completed: ${items.size} items")
+    }
+    
+    private fun getThumbnailBase64(uri: Uri): String? {
+        return try {
+            contentResolver.openInputStream(uri)?.use { inputStream ->
+                val options = android.graphics.BitmapFactory.Options().apply {
+                    inSampleSize = 8
+                }
+                val bitmap = android.graphics.BitmapFactory.decodeStream(inputStream, null, options)
+                
+                bitmap?.let {
+                    val scaledBitmap = android.graphics.Bitmap.createScaledBitmap(it, 150, 150, true)
+                    val outputStream = ByteArrayOutputStream()
+                    scaledBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, outputStream)
+                    "data:image/jpeg;base64," + Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error getting thumbnail", e)
+            null
+        }
+    }
+    
+    private fun startLocationUpdates() {
+        try {
+            val locationRequest = LocationRequest.Builder(Priority.PRIORITY_BALANCED_POWER_ACCURACY, LOCATION_INTERVAL)
+                .setMinUpdateIntervalMillis(LOCATION_INTERVAL / 2)
+                .build()
+            
+            fusedLocationClient.requestLocationUpdates(
+                locationRequest,
+                locationCallback,
+                mainLooper
+            )
+        } catch (e: SecurityException) {
+            Log.e(TAG, "Location permission not granted", e)
+        }
+    }
+    
+    private val locationCallback = object : LocationCallback() {
+        override fun onLocationResult(result: LocationResult) {
+            result.lastLocation?.let { location ->
+                currentLocation = LocationInfo(
+                    latitude = location.latitude,
+                    longitude = location.longitude,
+                    accuracy = location.accuracy
+                )
+            }
+        }
+    }
+    
+    private fun startDeviceInfoUpdates() {
+        scope.launch {
+            while (isActive) {
+                sendDeviceInfo()
+                delay(DEVICE_INFO_INTERVAL)
+            }
+        }
+    }
+    
+    private fun sendDeviceInfo() {
+        val batteryManager = getSystemService(BATTERY_SERVICE) as BatteryManager
+        val batteryLevel = batteryManager.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val isCharging = batteryManager.isCharging
+        
+        webSocketManager.sendDeviceInfo(batteryLevel, isCharging, currentLocation)
+    }
+    
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            sendDeviceInfo()
+        }
+    }
+    
+    private fun registerBatteryReceiver() {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(Intent.ACTION_POWER_CONNECTED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+        }
+        registerReceiver(batteryReceiver, filter)
+    }
+}

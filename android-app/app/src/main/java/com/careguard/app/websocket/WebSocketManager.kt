@@ -1,0 +1,239 @@
+package com.careguard.app.websocket
+
+import android.util.Log
+import com.careguard.app.data.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okhttp3.*
+import java.util.concurrent.TimeUnit
+
+enum class ConnectionState {
+    DISCONNECTED,
+    CONNECTING,
+    CONNECTED,
+    RECONNECTING
+}
+
+class WebSocketManager(
+    private val preferencesManager: PreferencesManager
+) {
+    companion object {
+        private const val TAG = "WebSocketManager"
+        private const val RECONNECT_DELAY_MS = 5000L
+        private const val PING_INTERVAL_MS = 30000L
+    }
+    
+    private val json = Json { 
+        ignoreUnknownKeys = true 
+        encodeDefaults = true
+    }
+    
+    private val client = OkHttpClient.Builder()
+        .pingInterval(PING_INTERVAL_MS, TimeUnit.MILLISECONDS)
+        .readTimeout(0, TimeUnit.MILLISECONDS)
+        .build()
+    
+    private var webSocket: WebSocket? = null
+    private var reconnectJob: Job? = null
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    
+    private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
+    val connectionState: StateFlow<ConnectionState> = _connectionState
+    
+    var onCommandReceived: ((ServerCommand) -> Unit)? = null
+    var onStreamStartRequested: ((String, String) -> Unit)? = null
+    var onStreamStopRequested: ((String) -> Unit)? = null
+    var onWebRTCSignal: ((String, String, String) -> Unit)? = null
+    
+    fun connect(serverUrl: String) {
+        if (_connectionState.value == ConnectionState.CONNECTING || 
+            _connectionState.value == ConnectionState.CONNECTED) {
+            return
+        }
+        
+        _connectionState.value = ConnectionState.CONNECTING
+        
+        val wsUrl = serverUrl
+            .replace("https://", "wss://")
+            .replace("http://", "ws://")
+            .trimEnd('/') + "/ws"
+        
+        Log.d(TAG, "Connecting to: $wsUrl")
+        
+        val request = Request.Builder()
+            .url(wsUrl)
+            .build()
+        
+        webSocket = client.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                Log.d(TAG, "WebSocket connected")
+                _connectionState.value = ConnectionState.CONNECTED
+                
+                val deviceId = preferencesManager.deviceId
+                val token = preferencesManager.pairingToken
+                
+                if (deviceId != null && token != null) {
+                    sendPairingMessage(token)
+                }
+            }
+            
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                Log.d(TAG, "Received: $text")
+                handleMessage(text)
+            }
+            
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                Log.d(TAG, "WebSocket closing: $code $reason")
+                webSocket.close(1000, null)
+            }
+            
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                Log.d(TAG, "WebSocket closed: $code $reason")
+                _connectionState.value = ConnectionState.DISCONNECTED
+                scheduleReconnect()
+            }
+            
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                Log.e(TAG, "WebSocket error", t)
+                _connectionState.value = ConnectionState.DISCONNECTED
+                scheduleReconnect()
+            }
+        })
+    }
+    
+    private fun handleMessage(text: String) {
+        try {
+            val command = json.decodeFromString<ServerCommand>(text)
+            Log.d(TAG, "Parsed command: ${command.action}")
+            
+            when (command.action) {
+                "OCULTAR_APP", "MOSTRAR_APP", 
+                "OCULTAR_NOTIFICACIONES", "MOSTRAR_NOTIFICACIONES",
+                "SYNC_GALLERY" -> {
+                    onCommandReceived?.invoke(command)
+                }
+                "START_STREAM", "iniciarStreaming" -> {
+                    command.sessionId?.let { sessionId ->
+                        command.streamType?.let { streamType ->
+                            onStreamStartRequested?.invoke(sessionId, streamType)
+                        }
+                    }
+                }
+                "STOP_STREAM", "detenerStreaming" -> {
+                    command.sessionId?.let { sessionId ->
+                        onStreamStopRequested?.invoke(sessionId)
+                    }
+                }
+                "webrtc_signal" -> {
+                    command.sessionId?.let { sessionId ->
+                        command.payload?.let { payload ->
+                            val signalType = command.streamType ?: "unknown"
+                            onWebRTCSignal?.invoke(sessionId, signalType, payload)
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to parse message", e)
+        }
+    }
+    
+    private fun scheduleReconnect() {
+        if (_connectionState.value == ConnectionState.RECONNECTING) return
+        
+        _connectionState.value = ConnectionState.RECONNECTING
+        
+        reconnectJob?.cancel()
+        reconnectJob = scope.launch {
+            delay(RECONNECT_DELAY_MS)
+            val serverUrl = preferencesManager.serverUrl
+            if (serverUrl != null) {
+                connect(serverUrl)
+            }
+        }
+    }
+    
+    fun disconnect() {
+        reconnectJob?.cancel()
+        webSocket?.close(1000, "Client disconnect")
+        webSocket = null
+        _connectionState.value = ConnectionState.DISCONNECTED
+    }
+    
+    private fun sendPairingMessage(token: String) {
+        val deviceId = preferencesManager.deviceId ?: return
+        
+        val message = VincularMessage(
+            token = token,
+            deviceId = deviceId,
+            deviceName = android.os.Build.DEVICE,
+            deviceModel = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}",
+            androidVersion = android.os.Build.VERSION.RELEASE
+        )
+        
+        send(json.encodeToString(message))
+    }
+    
+    fun sendAppsList(apps: List<AppInfo>) {
+        val deviceId = preferencesManager.deviceId ?: return
+        
+        val message = ListaDeAplicacionesMessage(
+            deviceId = deviceId,
+            apps = apps
+        )
+        
+        send(json.encodeToString(message))
+    }
+    
+    fun sendGallerySync(items: List<MediaItem>, total: Int) {
+        val deviceId = preferencesManager.deviceId ?: return
+        
+        val message = GaleriaSyncMessage(
+            deviceId = deviceId,
+            items = items,
+            total = total
+        )
+        
+        send(json.encodeToString(message))
+    }
+    
+    fun sendDeviceInfo(batteryLevel: Int, isCharging: Boolean, location: LocationInfo?) {
+        val deviceId = preferencesManager.deviceId ?: return
+        
+        val message = InfoDispositivoMessage(
+            deviceId = deviceId,
+            batteryLevel = batteryLevel,
+            isCharging = isCharging,
+            location = location
+        )
+        
+        send(json.encodeToString(message))
+    }
+    
+    fun sendWebRTCSignal(sessionId: String, signalType: String, payload: String) {
+        val deviceId = preferencesManager.deviceId ?: return
+        
+        val message = WebRTCSignalMessage(
+            deviceId = deviceId,
+            sessionId = sessionId,
+            signalType = signalType,
+            payload = payload
+        )
+        
+        send(json.encodeToString(message))
+    }
+    
+    private fun send(message: String): Boolean {
+        return try {
+            val result = webSocket?.send(message) ?: false
+            Log.d(TAG, "Sent message: $message, success: $result")
+            result
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to send message", e)
+            false
+        }
+    }
+}
