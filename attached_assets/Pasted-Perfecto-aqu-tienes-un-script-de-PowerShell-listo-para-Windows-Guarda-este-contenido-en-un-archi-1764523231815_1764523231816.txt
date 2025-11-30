@@ -1,0 +1,392 @@
+Perfecto — aquí tienes un script de PowerShell listo para Windows. Guarda este contenido en un archivo llamado create_alzheimer_zip.ps1, y ejecútalo desde PowerShell (podrías necesitar ajustar la ExecutionPolicy).
+
+Uso:
+- Guardar: crear create_alzheimer_zip.ps1 con el contenido de abajo.
+- Ejecutar (desde la carpeta donde está el script): 
+  - Para usar la IP 192.168.1.100: .\create_alzheimer_zip.ps1 192.168.1.100
+  - Si no pasas IP, los archivos conservarán "tu-ip-local" para reemplazar manualmente luego: .\create_alzheimer_zip.ps1
+
+Si PowerShell bloquea la ejecución, puedes permitir temporalmente (ejecutar como Administrador):
+- Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+
+Script (create_alzheimer_zip.ps1):
+```powershell
+Param(
+    [string]$IP = "tu-ip-local"
+)
+
+Set-StrictMode -Version Latest
+$Root = "Alzheimer"
+
+# Elimina si existe y crea estructura
+if (Test-Path $Root) { Remove-Item -Recurse -Force $Root }
+New-Item -ItemType Directory -Path "$Root\AndroidApp\app\src\main\java\com\example\alzheimer" -Force | Out-Null
+New-Item -ItemType Directory -Path "$Root\AndroidApp\app\src\main\res\layout" -Force | Out-Null
+New-Item -ItemType Directory -Path "$Root\AndroidApp\app\src\main\res\values" -Force | Out-Null
+New-Item -ItemType Directory -Path "$Root\AndroidApp" -Force | Out-Null
+New-Item -ItemType Directory -Path "$Root\NodejsServer" -Force | Out-Null
+New-Item -ItemType Directory -Path "$Root\WebPanel" -Force | Out-Null
+
+function Write-TextFile($Path, $Content) {
+    $dir = Split-Path $Path
+    if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+    $Content = $Content -replace "tu-ip-local", [Regex]::Escape($IP) # Reemplaza el placeholder por la IP (literal)
+    $Content | Out-File -FilePath $Path -Encoding utf8 -Force
+}
+
+# README.md
+$readme = @'
+# Proyecto Alzheimer
+
+Este proyecto consiste en una aplicación Android, un servidor Node.js y un panel web para el control parental.  Permite obtener la lista de aplicaciones instaladas en un dispositivo Android, ocultar/mostrar la aplicación y, en el futuro, filtrar notificaciones.
+
+## Instrucciones de Uso
+
+1.  Clona este repositorio.
+2.  Sigue las instrucciones en cada carpeta para configurar y ejecutar cada componente.
+3.  Reemplaza `tu-ip-local` en los archivos por la IP de tu ordenador (ej. 192.168.1.100).
+
+## Dependencias
+
+*   Android Studio
+*   Node.js
+*   npm
+'@
+
+Write-TextFile "$Root\README.md" $readme
+
+# MainActivity.kt
+$mainActivity = @'
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.util.Log
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import okhttp3.*
+import okhttp3.WebSocketListener
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.TimeUnit
+import android.content.ComponentName
+import org.json.JSONException
+
+class MainActivity : AppCompatActivity() {
+
+    private var webSocket: WebSocket? = null
+    private val serverUrl = "ws://tu-ip-local:8080" // Reemplaza con la IP de tu computadora
+
+    private val commandReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                "MOSTRAR_NOTIFICACIONES" -> {
+                    val paquete = intent.getStringExtra("paquete")
+                    enviarComandoAlServicio(context, "MOSTRAR_NOTIFICACIONES", paquete)
+                }
+                "OCULTAR_NOTIFICACIONES" -> {
+                    val paquete = intent.getStringExtra("paquete")
+                    enviarComandoAlServicio(context, "OCULTAR_NOTIFICACIONES", paquete)
+                }
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        val filter = IntentFilter().apply {
+            addAction("MOSTRAR_NOTIFICACIONES")
+            addAction("OCULTAR_NOTIFICACIONES")
+        }
+        registerReceiver(commandReceiver, filter)
+
+        startWebSocket()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        try {
+            unregisterReceiver(commandReceiver)
+        } catch (e: Exception) {
+            Log.w("MainActivity", "Receiver no estaba registrado")
+        }
+        webSocket?.cancel()
+    }
+
+    private fun startWebSocket() {
+        val client = OkHttpClient.Builder()
+            .readTimeout(5, TimeUnit.SECONDS)
+            .build()
+
+        val request = Request.Builder()
+            .url(serverUrl)
+            .build()
+
+        webSocket = client.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                Log.d("WebSocket", "Conexión abierta")
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, "Conectado al servidor", Toast.LENGTH_SHORT).show()
+                }
+                enviarListaDeAplicaciones()
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                Log.d("WebSocket", "Mensaje recibido: $text")
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, "Mensaje recibido: $text", Toast.LENGTH_SHORT).show()
+                }
+
+                try {
+                    val json = JSONObject(text)
+                    when (json.optString("tipo")) {
+                        "listaDeAplicaciones" -> {
+                            Log.d("WebSocket", "Lista de aplicaciones recibida")
+                        }
+                        else -> {
+                            try {
+                                val action = json.getString("action")
+                                when (action) {
+                                    "OCULTAR_APP" -> ocultarApp()
+                                    "MOSTRAR_APP" -> mostrarApp()
+                                    "MOSTRAR_NOTIFICACIONES" -> enviarComandoAlServicio(this@MainActivity, "MOSTRAR_NOTIFICACIONES", json.optString("paquete"))
+                                    "OCULTAR_NOTIFICACIONES" -> enviarComandoAlServicio(this@MainActivity, "OCULTAR_NOTIFICACIONES", json.optString("paquete"))
+                                    else -> Log.w("WebSocket", "Comando desconocido: $action")
+                                }
+                            } catch (e: JSONException) {
+                                Log.e("WebSocket", "Error al obtener 'action' del JSON: ${e.message}")
+                            }
+                        }
+                    }
+                } catch (e: JSONException) {
+                    Log.e("WebSocket", "Error al procesar el mensaje JSON: ${e.message}")
+                } catch (e: Exception) {
+                    Log.e("WebSocket", "Error inesperado: ${e.message}")
+                }
+            }
+
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                Log.e("WebSocket", "Error: ${t.message}")
+                runOnUiThread {
+                    Toast.makeText(this@MainActivity, "Error al conectar: ${t.message}", Toast.LENGTH_SHORT).show()
+                }
+            }
+        })
+    }
+
+    private fun enviarListaDeAplicaciones() {
+        val packageManager = packageManager
+        val aplicaciones = packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
+        val listaJSON = JSONArray()
+
+        for (aplicacion in aplicaciones) {
+            if (packageManager.getLaunchIntentForPackage(aplicacion.packageName) != null) {
+                // Filtrar apps del sistema opcional:
+                val isSystemApp = (aplicacion.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                // Si quieres excluir apps del sistema, descomenta la siguiente línea:
+                // if (isSystemApp) continue
+
+                val nombre = aplicacion.loadLabel(packageManager).toString()
+                val paquete = aplicacion.packageName
+
+                val json = JSONObject()
+                json.put("nombre", nombre)
+                json.put("paquete", paquete)
+                listaJSON.put(json)
+            }
+        }
+
+        val mensaje = JSONObject()
+        mensaje.put("tipo", "listaDeAplicaciones")
+        mensaje.put("aplicaciones", listaJSON)
+
+        webSocket?.send(mensaje.toString())
+    }
+
+    private fun enviarComandoAlServicio(context: Context, action: String, paquete: String?) {
+        val intent = Intent(context, NotificationService::class.java)
+        intent.action = action
+        intent.putExtra("paquete", paquete)
+        context.startService(intent)
+    }
+
+    private fun ocultarApp() {
+        try {
+            val packageManager = packageManager
+            val componentName = ComponentName(this, MainActivity::class.java)
+            packageManager.setComponentEnabledSetting(
+                componentName,
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP
+            )
+            Log.d("MainActivity", "Aplicación ocultada")
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Error al ocultar la aplicación: ${e.message}")
+        }
+    }
+
+    private fun mostrarApp() {
+        try {
+            val packageManager = packageManager
+            val componentName = ComponentName(this, MainActivity::class.java)
+            packageManager.setComponentEnabledSetting(
+                componentName,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+            Log.d("MainActivity", "Aplicación mostrada")
+        } catch (e: Exception) {
+            Log.e("MainActivity", "Error al mostrar la aplicación: ${e.message}")
+        }
+    }
+}
+'@
+
+Write-TextFile "$Root\AndroidApp\app\src\main\java\com\example\alzheimer\MainActivity.kt" $mainActivity
+
+# NotificationService.kt
+$notifService = @'
+import android.app.Service
+import android.content.Intent
+import android.os.IBinder
+import android.util.Log
+
+class NotificationService : Service() {
+
+    override fun onBind(intent: Intent?): IBinder? {
+        return null
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            "MOSTRAR_NOTIFICACIONES" -> {
+                val paquete = intent.getStringExtra("paquete")
+                Log.d("NotificationService", "Mostrar notificaciones de: $paquete")
+                //TODO: Implementar lógica para mostrar las notificaciones de la app
+            }
+            "OCULTAR_NOTIFICACIONES" -> {
+                val paquete = intent.getStringExtra("paquete")
+                Log.d("NotificationService", "Ocultar notificaciones de: $paquete")
+                //TODO: Implementar lógica para ocultar las notificaciones de la app
+            }
+            else -> Log.w("NotificationService", "Acción desconocida: ${intent?.action}")
+        }
+        return START_STICKY
+    }
+}
+'@
+
+Write-TextFile "$Root\AndroidApp\app\src\main\java\com\example\alzheimer\NotificationService.kt" $notifService
+
+# MyNotificationListener.kt
+$listener = @'
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import android.util.Log
+
+class MyNotificationListener : NotificationListenerService() {
+    override fun onNotificationPosted(sbn: StatusBarNotification) {
+        Log.d("MyNotificationListener", "Notificación publicada: ${sbn.packageName}")
+        // TODO: enviar info al servidor o filtrar según sea necesario
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        Log.d("MyNotificationListener", "Notificación eliminada: ${sbn.packageName}")
+    }
+}
+'@
+
+Write-TextFile "$Root\AndroidApp\app\src\main\java\com\example\alzheimer\MyNotificationListener.kt" $listener
+
+# activity_main.xml
+$layout = @'
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    tools:context=".MainActivity">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="App Alzheimer"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintLeft_toLeftOf="parent"
+        app:layout_constraintRight_toRightOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+</androidx.constraintlayout.widget.ConstraintLayout>
+'@
+
+Write-TextFile "$Root\AndroidApp\app\src\main\res\layout\activity_main.xml" $layout
+
+# strings.xml
+$strings = @'
+<resources>
+    <string name="app_name">Alzheimer</string>
+</resources>
+'@
+
+Write-TextFile "$Root\AndroidApp\app\src\main\res\values\strings.xml" $strings
+
+# themes.xml
+$themes = @'
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base application theme. -->
+    <style name="Theme.Alzheimer" parent="Theme.MaterialComponents.DayNight.DarkActionBar">
+        <!-- Primary brand color. -->
+        <item name="colorPrimary">@color/purple_500</item>
+        <item name="colorPrimaryVariant">@color/purple_700</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <!-- Secondary brand color. -->
+        <item name="colorSecondary">@color/teal_200</item>
+        <item name="colorSecondaryVariant">@color/teal_700</item>
+        <item name="colorOnSecondary">@color/black</item>
+        <!-- Status bar color. -->
+        <item name="android:statusBarColor" tools:targetApi="l">?attr/colorPrimaryVariant</item>
+        <!-- Customize your theme here. -->
+    </style>
+</resources>
+'@
+
+Write-TextFile "$Root\AndroidApp\app\src\main\res\values\themes.xml" $themes
+
+# colors.xml
+$colors = @'
+<resources>
+    <color name="purple_500">#6200EE</color>
+    <color name="purple_700">#3700B3</color>
+    <color name="teal_200">#03DAC5</color>
+    <color name="teal_700">#018786</color>
+    <color name="white">#FFFFFF</color>
+    <color name="black">#000000</color>
+</resources>
+'@
+
+Write-TextFile "$Root\AndroidApp\app\src\main\res\values\colors.xml" $colors
+
+# AndroidManifest.xml
+$manifest = @'
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.example.alzheimer">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:allowBackup="true"
+        android:usesCleartextTraffic="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Alzheimer">
+        <activity
+            android:name=".Main
