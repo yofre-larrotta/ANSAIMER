@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, serial, timestamp, boolean, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, serial, timestamp, boolean, jsonb, integer } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -13,8 +13,12 @@ export const devices = pgTable("devices", {
   id: serial("id").primaryKey(),
   deviceId: text("device_id").notNull().unique(),
   deviceName: text("device_name").notNull(),
+  deviceModel: text("device_model"),
+  androidVersion: text("android_version"),
   lastSeen: timestamp("last_seen").notNull().defaultNow(),
   isConnected: boolean("is_connected").notNull().default(false),
+  batteryLevel: integer("battery_level"),
+  location: text("location"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
@@ -32,10 +36,42 @@ export const apps = pgTable("apps", {
 export const activityLogs = pgTable("activity_logs", {
   id: serial("id").primaryKey(),
   deviceId: text("device_id").references(() => devices.deviceId),
-  type: text("type").notNull(), // 'info' | 'warning' | 'success' | 'error'
+  type: text("type").notNull(),
   message: text("message").notNull(),
   metadata: jsonb("metadata"),
   timestamp: timestamp("timestamp").notNull().defaultNow(),
+});
+
+export const pairingTokens = pgTable("pairing_tokens", {
+  id: serial("id").primaryKey(),
+  token: text("token").notNull().unique(),
+  expiresAt: timestamp("expires_at").notNull(),
+  used: boolean("used").notNull().default(false),
+  deviceId: text("device_id").references(() => devices.deviceId),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
+export const mediaAssets = pgTable("media_assets", {
+  id: serial("id").primaryKey(),
+  deviceId: text("device_id").notNull().references(() => devices.deviceId),
+  fileName: text("file_name").notNull(),
+  filePath: text("file_path").notNull(),
+  mimeType: text("mime_type").notNull(),
+  fileSize: integer("file_size"),
+  thumbnailUrl: text("thumbnail_url"),
+  capturedAt: timestamp("captured_at"),
+  syncedAt: timestamp("synced_at").notNull().defaultNow(),
+});
+
+export const streamSessions = pgTable("stream_sessions", {
+  id: serial("id").primaryKey(),
+  deviceId: text("device_id").notNull().references(() => devices.deviceId),
+  sessionId: text("session_id").notNull().unique(),
+  type: text("type").notNull(),
+  status: text("status").notNull().default("pending"),
+  startedAt: timestamp("started_at"),
+  endedAt: timestamp("ended_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
 // User schemas
@@ -83,3 +119,35 @@ export const insertActivityLogSchema = createInsertSchema(activityLogs).omit({
 
 export type ActivityLog = typeof activityLogs.$inferSelect;
 export type InsertActivityLog = z.infer<typeof insertActivityLogSchema>;
+
+// Pairing token schemas
+export const insertPairingTokenSchema = createInsertSchema(pairingTokens).omit({
+  id: true,
+  createdAt: true,
+  used: true,
+  deviceId: true,
+});
+
+export type PairingToken = typeof pairingTokens.$inferSelect;
+export type InsertPairingToken = z.infer<typeof insertPairingTokenSchema>;
+
+// Media asset schemas
+export const insertMediaAssetSchema = createInsertSchema(mediaAssets).omit({
+  id: true,
+  syncedAt: true,
+});
+
+export type MediaAsset = typeof mediaAssets.$inferSelect;
+export type InsertMediaAsset = z.infer<typeof insertMediaAssetSchema>;
+
+// Stream session schemas
+export const insertStreamSessionSchema = createInsertSchema(streamSessions).omit({
+  id: true,
+  createdAt: true,
+  status: true,
+  startedAt: true,
+  endedAt: true,
+});
+
+export type StreamSession = typeof streamSessions.$inferSelect;
+export type InsertStreamSession = z.infer<typeof insertStreamSessionSchema>;

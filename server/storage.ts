@@ -3,6 +3,9 @@ import {
   devices, 
   apps, 
   activityLogs,
+  pairingTokens,
+  mediaAssets,
+  streamSessions,
   type User, 
   type InsertUser,
   type Device,
@@ -11,10 +14,15 @@ import {
   type InsertApp,
   type UpdateApp,
   type ActivityLog,
-  type InsertActivityLog
+  type InsertActivityLog,
+  type PairingToken,
+  type MediaAsset,
+  type InsertMediaAsset,
+  type StreamSession,
+  type InsertStreamSession
 } from "@shared/schema";
 import { db } from "./db";
-import { eq, desc, and } from "drizzle-orm";
+import { eq, desc, and, gt, lt } from "drizzle-orm";
 
 export interface IStorage {
   // User methods
@@ -28,6 +36,7 @@ export interface IStorage {
   createDevice(device: InsertDevice): Promise<Device>;
   updateDeviceConnection(deviceId: string, isConnected: boolean): Promise<void>;
   updateDeviceLastSeen(deviceId: string): Promise<void>;
+  updateDeviceInfo(deviceId: string, info: Partial<Device>): Promise<void>;
 
   // App methods
   getAppsByDevice(deviceId: string): Promise<App[]>;
@@ -38,6 +47,23 @@ export interface IStorage {
   // Activity log methods
   getActivityLogs(deviceId?: string, limit?: number): Promise<ActivityLog[]>;
   createActivityLog(log: InsertActivityLog): Promise<ActivityLog>;
+
+  // Pairing token methods
+  createPairingToken(token: string, expiresAt: Date): Promise<PairingToken>;
+  getPairingToken(token: string): Promise<PairingToken | undefined>;
+  usePairingToken(token: string, deviceId: string): Promise<void>;
+  cleanupExpiredTokens(): Promise<void>;
+
+  // Media asset methods
+  getMediaAssets(deviceId: string, limit?: number): Promise<MediaAsset[]>;
+  createMediaAsset(asset: InsertMediaAsset): Promise<MediaAsset>;
+  deleteMediaAsset(id: number): Promise<void>;
+
+  // Stream session methods
+  createStreamSession(session: InsertStreamSession): Promise<StreamSession>;
+  getStreamSession(sessionId: string): Promise<StreamSession | undefined>;
+  updateStreamSessionStatus(sessionId: string, status: string): Promise<void>;
+  endStreamSession(sessionId: string): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -89,6 +115,13 @@ export class DatabaseStorage implements IStorage {
     await db
       .update(devices)
       .set({ lastSeen: new Date() })
+      .where(eq(devices.deviceId, deviceId));
+  }
+
+  async updateDeviceInfo(deviceId: string, info: Partial<Device>): Promise<void> {
+    await db
+      .update(devices)
+      .set({ ...info, lastSeen: new Date() })
       .where(eq(devices.deviceId, deviceId));
   }
 
@@ -147,6 +180,97 @@ export class DatabaseStorage implements IStorage {
       .values(log)
       .returning();
     return newLog;
+  }
+
+  // Pairing token methods
+  async createPairingToken(token: string, expiresAt: Date): Promise<PairingToken> {
+    const [newToken] = await db
+      .insert(pairingTokens)
+      .values({ token, expiresAt })
+      .returning();
+    return newToken;
+  }
+
+  async getPairingToken(token: string): Promise<PairingToken | undefined> {
+    const [pairingToken] = await db
+      .select()
+      .from(pairingTokens)
+      .where(and(
+        eq(pairingTokens.token, token),
+        eq(pairingTokens.used, false),
+        gt(pairingTokens.expiresAt, new Date())
+      ));
+    return pairingToken || undefined;
+  }
+
+  async usePairingToken(token: string, deviceId: string): Promise<void> {
+    await db
+      .update(pairingTokens)
+      .set({ used: true, deviceId })
+      .where(eq(pairingTokens.token, token));
+  }
+
+  async cleanupExpiredTokens(): Promise<void> {
+    await db
+      .delete(pairingTokens)
+      .where(lt(pairingTokens.expiresAt, new Date()));
+  }
+
+  // Media asset methods
+  async getMediaAssets(deviceId: string, limit: number = 50): Promise<MediaAsset[]> {
+    return db
+      .select()
+      .from(mediaAssets)
+      .where(eq(mediaAssets.deviceId, deviceId))
+      .orderBy(desc(mediaAssets.syncedAt))
+      .limit(limit);
+  }
+
+  async createMediaAsset(asset: InsertMediaAsset): Promise<MediaAsset> {
+    const [newAsset] = await db
+      .insert(mediaAssets)
+      .values(asset)
+      .returning();
+    return newAsset;
+  }
+
+  async deleteMediaAsset(id: number): Promise<void> {
+    await db.delete(mediaAssets).where(eq(mediaAssets.id, id));
+  }
+
+  // Stream session methods
+  async createStreamSession(session: InsertStreamSession): Promise<StreamSession> {
+    const [newSession] = await db
+      .insert(streamSessions)
+      .values(session)
+      .returning();
+    return newSession;
+  }
+
+  async getStreamSession(sessionId: string): Promise<StreamSession | undefined> {
+    const [session] = await db
+      .select()
+      .from(streamSessions)
+      .where(eq(streamSessions.sessionId, sessionId));
+    return session || undefined;
+  }
+
+  async updateStreamSessionStatus(sessionId: string, status: string): Promise<void> {
+    const updates: any = { status };
+    if (status === 'active') {
+      updates.startedAt = new Date();
+    }
+    await db
+      .update(streamSessions)
+      .set(updates)
+      .where(eq(streamSessions.sessionId, sessionId));
+  }
+
+  async endStreamSession(sessionId: string): Promise<void> {
+    await db
+      .update(streamSessions)
+      .set({ status: 'ended', endedAt: new Date() })
+      .where(eq(streamSessions.sessionId, sessionId));
   }
 }
 

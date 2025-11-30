@@ -4,12 +4,18 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import Dashboard from "@/pages/dashboard";
+import PairingPage from "@/pages/pairing";
+import GalleryPage from "@/pages/gallery";
+import StreamPage from "@/pages/stream";
 import NotFound from "@/pages/not-found";
 
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Dashboard} />
+      <Route path="/pairing" component={PairingPage} />
+      <Route path="/gallery/:deviceId" component={GalleryPage} />
+      <Route path="/stream/:deviceId" component={StreamPage} />
       <Route component={NotFound} />
     </Switch>
   );

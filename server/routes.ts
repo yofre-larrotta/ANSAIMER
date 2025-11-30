@@ -4,6 +4,8 @@ import { WebSocketServer, WebSocket } from "ws";
 import { storage } from "./storage";
 import { z } from "zod";
 import { log } from "./index";
+import QRCode from "qrcode";
+import { nanoid } from "nanoid";
 
 // WebSocket client maps
 const deviceConnections = new Map<string, WebSocket>(); // Android devices
@@ -17,6 +19,16 @@ function broadcastToWebPanels(message: object) {
       ws.send(payload);
     }
   });
+}
+
+// Send command to specific device
+function sendToDevice(deviceId: string, message: object): boolean {
+  const deviceWs = deviceConnections.get(deviceId);
+  if (deviceWs && deviceWs.readyState === WebSocket.OPEN) {
+    deviceWs.send(JSON.stringify(message));
+    return true;
+  }
+  return false;
 }
 
 export async function registerRoutes(
@@ -55,12 +67,69 @@ export async function registerRoutes(
           return;
         }
 
+        // Device pairing via token
+        if (message.tipo === "vincular") {
+          const token = message.token;
+          const pairingToken = await storage.getPairingToken(token);
+          
+          if (!pairingToken) {
+            ws.send(JSON.stringify({ 
+              status: "error", 
+              message: "Invalid or expired pairing token" 
+            }));
+            return;
+          }
+          
+          // Generate device ID
+          const newDeviceId = `device_${nanoid(10)}`;
+          deviceId = newDeviceId;
+          
+          // Create device
+          await storage.createDevice({
+            deviceId: newDeviceId,
+            deviceName: message.deviceName || "Android Device",
+            deviceModel: message.deviceModel,
+            androidVersion: message.androidVersion,
+          });
+          
+          // Mark token as used
+          await storage.usePairingToken(token, newDeviceId);
+          
+          // Store connection
+          deviceConnections.set(newDeviceId, ws);
+          await storage.updateDeviceConnection(newDeviceId, true);
+          
+          // Log pairing
+          const pairLog = await storage.createActivityLog({
+            deviceId: newDeviceId,
+            type: "success",
+            message: `Device paired successfully: ${message.deviceName || newDeviceId}`,
+          });
+          
+          // Notify web panels
+          const devices = await storage.getDevices();
+          broadcastToWebPanels({
+            tipo: "actualizacion",
+            event: "devicePaired",
+            deviceId: newDeviceId,
+            devices,
+            newLogs: [pairLog],
+          });
+          
+          ws.send(JSON.stringify({ 
+            status: "ok", 
+            message: "Device paired successfully",
+            deviceId: newDeviceId
+          }));
+          return;
+        }
+
         // Android device sending app list
         if (message.tipo === "listaDeAplicaciones") {
           const aplicaciones = message.aplicaciones;
           
-          // Extract or generate device ID
-          const currentDeviceId = message.deviceId || `device_${Date.now()}`;
+          // Use provided deviceId or generate new one
+          const currentDeviceId = message.deviceId || deviceId || `device_${nanoid(10)}`;
           deviceId = currentDeviceId;
           
           // Store connection
@@ -72,6 +141,16 @@ export async function registerRoutes(
             await storage.createDevice({
               deviceId: currentDeviceId,
               deviceName: message.deviceName || "Unknown Device",
+              deviceModel: message.deviceModel,
+              androidVersion: message.androidVersion,
+            });
+          } else {
+            await storage.updateDeviceInfo(currentDeviceId, {
+              deviceName: message.deviceName || existingDevice.deviceName,
+              deviceModel: message.deviceModel || existingDevice.deviceModel,
+              androidVersion: message.androidVersion || existingDevice.androidVersion,
+              batteryLevel: message.batteryLevel,
+              location: message.location,
             });
           }
           
@@ -120,6 +199,81 @@ export async function registerRoutes(
           }));
         }
 
+        // Gallery/media sync from device
+        if (message.tipo === "galeriaSync") {
+          if (!deviceId) {
+            ws.send(JSON.stringify({ status: "error", message: "Device not registered" }));
+            return;
+          }
+          
+          const mediaItems = message.items || [];
+          for (const item of mediaItems) {
+            await storage.createMediaAsset({
+              deviceId,
+              fileName: item.fileName,
+              filePath: item.filePath,
+              mimeType: item.mimeType,
+              fileSize: item.fileSize,
+              thumbnailUrl: item.thumbnailUrl,
+              capturedAt: item.capturedAt ? new Date(item.capturedAt) : null,
+            });
+          }
+          
+          const galleryLog = await storage.createActivityLog({
+            deviceId,
+            type: "info",
+            message: `Gallery synced: ${mediaItems.length} items`,
+          });
+          
+          broadcastToWebPanels({
+            tipo: "actualizacion",
+            event: "gallerySynced",
+            deviceId,
+            newLogs: [galleryLog],
+          });
+          
+          ws.send(JSON.stringify({ status: "ok", message: "Gallery synced" }));
+        }
+
+        // WebRTC signaling for streaming
+        if (message.tipo === "webrtc_signal") {
+          const { targetType, signal, sessionId } = message;
+          
+          if (targetType === "panel") {
+            // Signal from device to web panel
+            broadcastToWebPanels({
+              tipo: "webrtc_signal",
+              from: deviceId,
+              signal,
+              sessionId,
+            });
+          } else if (targetType === "device" && message.targetDeviceId) {
+            // Signal from web panel to device
+            sendToDevice(message.targetDeviceId, {
+              tipo: "webrtc_signal",
+              signal,
+              sessionId,
+            });
+          }
+        }
+
+        // Device info update (battery, location, etc.)
+        if (message.tipo === "infoDispositivo") {
+          if (!deviceId) return;
+          
+          await storage.updateDeviceInfo(deviceId, {
+            batteryLevel: message.batteryLevel,
+            location: message.location,
+          });
+          
+          const devices = await storage.getDevices();
+          broadcastToWebPanels({
+            tipo: "actualizacion",
+            event: "deviceInfoUpdated",
+            devices,
+          });
+        }
+
         // Web panel sending command
         if (message.tipo === "comando") {
           const { deviceId: targetDeviceId, action, packageName } = message;
@@ -156,6 +310,73 @@ export async function registerRoutes(
             });
           }
         }
+
+        // Start streaming session
+        if (message.tipo === "iniciarStreaming") {
+          const { targetDeviceId, streamType } = message; // streamType: 'screen', 'camera', 'microphone'
+          
+          const sessionId = `stream_${nanoid(12)}`;
+          await storage.createStreamSession({
+            deviceId: targetDeviceId,
+            sessionId,
+            type: streamType,
+          });
+          
+          const sent = sendToDevice(targetDeviceId, {
+            tipo: "iniciarStreaming",
+            sessionId,
+            streamType,
+          });
+          
+          if (sent) {
+            await storage.updateStreamSessionStatus(sessionId, "active");
+            const streamLog = await storage.createActivityLog({
+              deviceId: targetDeviceId,
+              type: "info",
+              message: `Started ${streamType} streaming session`,
+            });
+            
+            broadcastToWebPanels({
+              tipo: "actualizacion",
+              event: "streamStarted",
+              sessionId,
+              streamType,
+              deviceId: targetDeviceId,
+              newLogs: [streamLog],
+            });
+          } else {
+            await storage.updateStreamSessionStatus(sessionId, "failed");
+            ws.send(JSON.stringify({ 
+              status: "error", 
+              message: "Device offline" 
+            }));
+          }
+        }
+
+        // Stop streaming session
+        if (message.tipo === "detenerStreaming") {
+          const { sessionId, targetDeviceId } = message;
+          
+          await storage.endStreamSession(sessionId);
+          sendToDevice(targetDeviceId, {
+            tipo: "detenerStreaming",
+            sessionId,
+          });
+          
+          const stopLog = await storage.createActivityLog({
+            deviceId: targetDeviceId,
+            type: "info",
+            message: "Streaming session ended",
+          });
+          
+          broadcastToWebPanels({
+            tipo: "actualizacion",
+            event: "streamEnded",
+            sessionId,
+            newLogs: [stopLog],
+          });
+        }
+
       } catch (error) {
         log(`WebSocket error: ${error}`, "websocket");
         ws.send(JSON.stringify({ status: "error", message: "Invalid message format" }));
@@ -199,6 +420,65 @@ export async function registerRoutes(
 
   // REST API routes
   
+  // Generate pairing token and QR code
+  app.post("/api/pairing/generate", async (_req, res) => {
+    try {
+      const token = nanoid(16);
+      const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 minutes
+      
+      await storage.createPairingToken(token, expiresAt);
+      
+      // Generate pairing URL
+      const protocol = _req.headers['x-forwarded-proto'] || _req.protocol;
+      const host = _req.headers.host;
+      const pairingUrl = `${protocol}://${host}/pair/${token}`;
+      
+      // Generate QR code
+      const qrCode = await QRCode.toDataURL(pairingUrl, {
+        width: 300,
+        margin: 2,
+        color: {
+          dark: '#000000',
+          light: '#ffffff',
+        },
+      });
+      
+      await storage.createActivityLog({
+        deviceId: null,
+        type: "info",
+        message: "Pairing QR code generated",
+      });
+      
+      res.json({
+        token,
+        pairingUrl,
+        qrCode,
+        expiresAt: expiresAt.toISOString(),
+      });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to generate pairing code" });
+    }
+  });
+
+  // Validate pairing token
+  app.get("/api/pairing/validate/:token", async (req, res) => {
+    try {
+      const { token } = req.params;
+      const pairingToken = await storage.getPairingToken(token);
+      
+      if (!pairingToken) {
+        return res.status(404).json({ valid: false, message: "Invalid or expired token" });
+      }
+      
+      res.json({ 
+        valid: true, 
+        expiresAt: pairingToken.expiresAt.toISOString() 
+      });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to validate token" });
+    }
+  });
+
   // Get all devices
   app.get("/api/devices", async (_req, res) => {
     try {
@@ -217,6 +497,42 @@ export async function registerRoutes(
       res.json(apps);
     } catch (error) {
       res.status(500).json({ message: "Failed to fetch apps" });
+    }
+  });
+
+  // Get gallery for a specific device
+  app.get("/api/devices/:deviceId/gallery", async (req, res) => {
+    try {
+      const { deviceId } = req.params;
+      const limit = req.query.limit ? parseInt(req.query.limit as string) : 50;
+      const gallery = await storage.getMediaAssets(deviceId, limit);
+      res.json(gallery);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to fetch gallery" });
+    }
+  });
+
+  // Request gallery sync from device
+  app.post("/api/devices/:deviceId/gallery/sync", async (req, res) => {
+    try {
+      const { deviceId } = req.params;
+      const deviceWs = deviceConnections.get(deviceId);
+      
+      if (!deviceWs || deviceWs.readyState !== WebSocket.OPEN) {
+        return res.status(400).json({ message: "Device is offline" });
+      }
+      
+      deviceWs.send(JSON.stringify({ action: "SYNC_GALLERY" }));
+      
+      await storage.createActivityLog({
+        deviceId,
+        type: "info",
+        message: "Gallery sync requested",
+      });
+      
+      res.json({ message: "Gallery sync requested" });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to request gallery sync" });
     }
   });
 

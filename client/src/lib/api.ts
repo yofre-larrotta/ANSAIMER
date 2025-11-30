@@ -1,4 +1,4 @@
-import type { Device, App, ActivityLog, UpdateApp } from "@shared/schema";
+import type { Device, App, ActivityLog, UpdateApp, MediaAsset } from "@shared/schema";
 
 const API_BASE = "/api";
 
@@ -36,4 +36,42 @@ export async function fetchLogs(deviceId?: string, limit?: number): Promise<Acti
   const response = await fetch(`${API_BASE}/logs?${params}`);
   if (!response.ok) throw new Error("Failed to fetch logs");
   return response.json();
+}
+
+// Pairing API
+export interface PairingData {
+  token: string;
+  pairingUrl: string;
+  qrCode: string;
+  expiresAt: string;
+}
+
+export async function generatePairingCode(): Promise<PairingData> {
+  const response = await fetch(`${API_BASE}/pairing/generate`, {
+    method: "POST",
+  });
+  if (!response.ok) throw new Error("Failed to generate pairing code");
+  return response.json();
+}
+
+export async function validatePairingToken(token: string): Promise<{ valid: boolean; expiresAt?: string }> {
+  const response = await fetch(`${API_BASE}/pairing/validate/${token}`);
+  return response.json();
+}
+
+// Gallery API
+export async function fetchGallery(deviceId: string, limit?: number): Promise<MediaAsset[]> {
+  const params = new URLSearchParams();
+  if (limit) params.append("limit", limit.toString());
+  
+  const response = await fetch(`${API_BASE}/devices/${deviceId}/gallery?${params}`);
+  if (!response.ok) throw new Error("Failed to fetch gallery");
+  return response.json();
+}
+
+export async function requestGallerySync(deviceId: string): Promise<void> {
+  const response = await fetch(`${API_BASE}/devices/${deviceId}/gallery/sync`, {
+    method: "POST",
+  });
+  if (!response.ok) throw new Error("Failed to request gallery sync");
 }

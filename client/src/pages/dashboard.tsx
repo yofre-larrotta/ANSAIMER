@@ -15,8 +15,16 @@ import {
   Menu,
   Settings,
   RefreshCw,
-  Zap
+  Zap,
+  QrCode,
+  Image,
+  Video,
+  Mic,
+  Monitor,
+  Camera,
+  Plus
 } from "lucide-react";
+import { Link } from "wouter";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -165,9 +173,25 @@ export default function Dashboard() {
           <Button variant="secondary" className="w-full justify-start gap-3 font-medium" data-testid="nav-dashboard">
             <Activity className="h-4 w-4" /> Dashboard
           </Button>
-          <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-primary" data-testid="nav-devices">
-            <Smartphone className="h-4 w-4" /> Devices
-          </Button>
+          <Link href="/pairing">
+            <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-primary" data-testid="nav-pairing">
+              <QrCode className="h-4 w-4" /> Add Device
+            </Button>
+          </Link>
+          {selectedDeviceId && (
+            <>
+              <Link href={`/stream/${selectedDeviceId}`}>
+                <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-primary" data-testid="nav-stream">
+                  <Video className="h-4 w-4" /> Live View
+                </Button>
+              </Link>
+              <Link href={`/gallery/${selectedDeviceId}`}>
+                <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-primary" data-testid="nav-gallery">
+                  <Image className="h-4 w-4" /> Gallery
+                </Button>
+              </Link>
+            </>
+          )}
           <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-primary" data-testid="nav-settings">
             <Settings className="h-4 w-4" /> Settings
           </Button>
@@ -266,6 +290,87 @@ export default function Dashboard() {
             )}
           </div>
         </div>
+
+        {/* Quick Actions */}
+        {selectedDeviceId && (
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <Link href={`/stream/${selectedDeviceId}`}>
+              <Card className="cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all group">
+                <CardContent className="p-4 flex flex-col items-center text-center gap-3">
+                  <div className="h-12 w-12 rounded-xl bg-blue-500/10 flex items-center justify-center group-hover:bg-blue-500/20 transition-colors">
+                    <Monitor className="h-6 w-6 text-blue-500" />
+                  </div>
+                  <div>
+                    <p className="font-semibold text-sm">View Screen</p>
+                    <p className="text-xs text-muted-foreground">See device screen live</p>
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+            <Link href={`/stream/${selectedDeviceId}`}>
+              <Card className="cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all group">
+                <CardContent className="p-4 flex flex-col items-center text-center gap-3">
+                  <div className="h-12 w-12 rounded-xl bg-green-500/10 flex items-center justify-center group-hover:bg-green-500/20 transition-colors">
+                    <Camera className="h-6 w-6 text-green-500" />
+                  </div>
+                  <div>
+                    <p className="font-semibold text-sm">Live Camera</p>
+                    <p className="text-xs text-muted-foreground">View device camera</p>
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+            <Link href={`/stream/${selectedDeviceId}`}>
+              <Card className="cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all group">
+                <CardContent className="p-4 flex flex-col items-center text-center gap-3">
+                  <div className="h-12 w-12 rounded-xl bg-purple-500/10 flex items-center justify-center group-hover:bg-purple-500/20 transition-colors">
+                    <Mic className="h-6 w-6 text-purple-500" />
+                  </div>
+                  <div>
+                    <p className="font-semibold text-sm">Listen</p>
+                    <p className="text-xs text-muted-foreground">Hear surroundings</p>
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+            <Link href={`/gallery/${selectedDeviceId}`}>
+              <Card className="cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all group">
+                <CardContent className="p-4 flex flex-col items-center text-center gap-3">
+                  <div className="h-12 w-12 rounded-xl bg-orange-500/10 flex items-center justify-center group-hover:bg-orange-500/20 transition-colors">
+                    <Image className="h-6 w-6 text-orange-500" />
+                  </div>
+                  <div>
+                    <p className="font-semibold text-sm">Gallery</p>
+                    <p className="text-xs text-muted-foreground">View device photos</p>
+                  </div>
+                </CardContent>
+              </Card>
+            </Link>
+          </div>
+        )}
+
+        {/* Add Device Button (when no devices) */}
+        {devices.length === 0 && (
+          <Card className="border-dashed border-2">
+            <CardContent className="p-8 flex flex-col items-center text-center gap-4">
+              <div className="h-16 w-16 rounded-full bg-primary/10 flex items-center justify-center">
+                <Plus className="h-8 w-8 text-primary" />
+              </div>
+              <div>
+                <h3 className="font-semibold text-lg">Add Your First Device</h3>
+                <p className="text-muted-foreground text-sm mt-1 max-w-md">
+                  Connect an Android device to start monitoring. Generate a QR code that the device can scan to pair.
+                </p>
+              </div>
+              <Link href="/pairing">
+                <Button className="gap-2" data-testid="button-add-first-device">
+                  <QrCode className="h-4 w-4" />
+                  Generate Pairing Code
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Stats Grid */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
