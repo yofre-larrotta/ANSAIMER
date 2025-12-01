@@ -9,10 +9,6 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.database.Cursor
-import android.location.Location
-import android.media.projection.MediaProjection
-import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Binder
@@ -33,7 +29,6 @@ import com.google.android.gms.location.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.StateFlow
 import java.io.ByteArrayOutputStream
-import java.util.UUID
 
 class GuardianService : Service() {
     
@@ -65,7 +60,8 @@ class GuardianService : Service() {
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     
     private var currentLocation: LocationInfo? = null
-    private var mediaProjection: MediaProjection? = null
+    private var screenCaptureResultCode: Int = 0
+    private var screenCaptureData: Intent? = null
     
     val connectionState: StateFlow<ConnectionState>
         get() = webSocketManager.connectionState
@@ -151,8 +147,10 @@ class GuardianService : Service() {
                     "camera" -> webRTCManager.startCameraStream(sessionId)
                     "microphone" -> webRTCManager.startMicrophoneStream(sessionId)
                     "screen" -> {
-                        mediaProjection?.let {
-                            webRTCManager.startScreenStream(sessionId, it)
+                        screenCaptureData?.let { data ->
+                            if (screenCaptureResultCode != 0) {
+                                webRTCManager.startScreenStream(sessionId, screenCaptureResultCode, data)
+                            }
                         }
                     }
                 }
@@ -178,7 +176,6 @@ class GuardianService : Service() {
                 }
             }
             "OCULTAR_APP", "MOSTRAR_APP" -> {
-                // These would require device admin permissions
                 Log.d(TAG, "App visibility command received: ${command.action} for ${command.packageName}")
             }
             "OCULTAR_NOTIFICACIONES", "MOSTRAR_NOTIFICACIONES" -> {
@@ -202,8 +199,10 @@ class GuardianService : Service() {
         }
     }
     
-    fun setMediaProjection(projection: MediaProjection) {
-        this.mediaProjection = projection
+    fun setScreenCapturePermission(resultCode: Int, data: Intent) {
+        this.screenCaptureResultCode = resultCode
+        this.screenCaptureData = data
+        Log.d(TAG, "Screen capture permission stored")
     }
     
     private fun sendInstalledApps() {

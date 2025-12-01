@@ -80,9 +80,7 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == RESULT_OK && result.data != null) {
-            val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            val projection = projectionManager.getMediaProjection(result.resultCode, result.data!!)
-            guardianService?.setMediaProjection(projection)
+            guardianService?.setScreenCapturePermission(result.resultCode, result.data!!)
             Log.d(TAG, "Screen capture permission granted")
         }
     }

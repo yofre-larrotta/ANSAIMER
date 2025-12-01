@@ -32,7 +32,6 @@ class WebRTCManager(
     private var localAudioTrack: AudioTrack? = null
     
     private var screenCapturer: ScreenCapturerAndroid? = null
-    private var mediaProjection: MediaProjection? = null
     
     private var currentSessionId: String? = null
     private var currentStreamType: String? = null
@@ -129,11 +128,10 @@ class WebRTCManager(
         }
     }
     
-    fun startScreenStream(sessionId: String, mediaProjection: MediaProjection) {
+    fun startScreenStream(sessionId: String, resultCode: Int, data: Intent) {
         Log.d(TAG, "Starting screen stream for session: $sessionId")
         currentSessionId = sessionId
         currentStreamType = "screen"
-        this.mediaProjection = mediaProjection
         
         try {
             createPeerConnection()
@@ -144,7 +142,7 @@ class WebRTCManager(
             )
             
             screenCapturer = ScreenCapturerAndroid(
-                mediaProjection,
+                data,
                 object : MediaProjection.Callback() {
                     override fun onStop() {
                         Log.d(TAG, "MediaProjection stopped")
