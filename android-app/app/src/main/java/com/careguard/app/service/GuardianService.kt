@@ -166,11 +166,11 @@ class GuardianService : Service() {
             }
         }
         
-        webSocketManager.onStreamStopRequested = { sessionId ->
+        webSocketManager.onStreamStopRequested = { _ ->
             streamingManager.stopStream()
         }
         
-        webSocketManager.onWebRTCSignal = { sessionId, signalType, payload ->
+        webSocketManager.onWebRTCSignal = { _, _, _ ->
             Log.d(TAG, "WebRTC signal received but using frame-based streaming")
         }
     }

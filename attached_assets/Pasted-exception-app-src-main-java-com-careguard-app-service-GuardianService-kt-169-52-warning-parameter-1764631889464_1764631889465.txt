@@ -1,0 +1,24 @@
+exception: app\src\main\java\com\careguard\app\service\GuardianService.kt:169:52: warning: parameter 'sessionId' is never used, could be renamed to _
+exception:         webSocketManager.onStreamStopRequested = { sessionId ->
+exception:                                                    ^
+exception: app\src\main\java\com\careguard\app\service\GuardianService.kt:173:45: warning: parameter 'sessionId' is never used, could be renamed to _
+exception:         webSocketManager.onWebRTCSignal = { sessionId, signalType, payload ->
+exception:                                             ^
+exception: app\src\main\java\com\careguard\app\service\GuardianService.kt:173:56: warning: parameter 'signalType' is never used, could be renamed to _
+exception:         webSocketManager.onWebRTCSignal = { sessionId, signalType, payload ->
+exception:                                                        ^
+exception: app\src\main\java\com\careguard\app\service\GuardianService.kt:173:68: warning: parameter 'payload' is never used, could be renamed to _
+exception:         webSocketManager.onWebRTCSignal = { sessionId, signalType, payload ->
+exception:                                                                    ^
+exception: app\src\main\java\com\careguard\app\streaming\StreamingManager.kt:188:27: warning: 'createCaptureSession((Mutable)List<Surface!>, CameraCaptureSession.StateCallback, Handler?): Unit' is deprecated. Deprecated in Java
+exception:             cameraDevice?.createCaptureSession(
+exception:                           ^
+exception: app\src\main\java\com\careguard\app\ui\MainActivity.kt:92:9: warning: parameter 'granted' is never used, could be renamed to _
+exception:     ) { granted ->
+exception:         ^
+exception: app\src\main\java\com\careguard\app\ui\PairingActivity.kt:105:13: warning: variable 'mainActivity' is never used
+exception:         val mainActivity = MainActivity()
+exception:             ^
+exception: app\src\main\java\com\careguard\app\webrtc\WebRTCManager.kt:131:46: warning: parameter 'resultCode' is never used
+exception:     fun startScreenStream(sessionId: String, resultCode: Int, data: Intent) {
+exception:                                              ^

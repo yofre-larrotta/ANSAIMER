@@ -128,6 +128,7 @@ class WebRTCManager(
         }
     }
     
+    @Suppress("UNUSED_PARAMETER")
     fun startScreenStream(sessionId: String, resultCode: Int, data: Intent) {
         Log.d(TAG, "Starting screen stream for session: $sessionId")
         currentSessionId = sessionId

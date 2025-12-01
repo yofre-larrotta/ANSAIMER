@@ -102,8 +102,6 @@ class PairingActivity : AppCompatActivity() {
     }
     
     private fun pairWithToken(serverUrl: String, token: String) {
-        val mainActivity = MainActivity()
-        
         (applicationContext as? android.app.Application)?.let {
             val intent = android.content.Intent(this, MainActivity::class.java).apply {
                 putExtra("serverUrl", serverUrl)

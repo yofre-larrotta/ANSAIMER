@@ -89,7 +89,7 @@ class MainActivity : AppCompatActivity() {
     
     private val backgroundLocationLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { granted ->
+    ) { _ ->
         requestScreenCapturePermission()
     }
     
