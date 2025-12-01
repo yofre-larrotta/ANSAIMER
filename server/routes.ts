@@ -126,7 +126,8 @@ export async function registerRoutes(
 
         // Android device sending app list
         if (message.tipo === "listaDeAplicaciones") {
-          const aplicaciones = message.aplicaciones;
+          // Support both Spanish format (aplicaciones) and English format (apps)
+          const aplicaciones = message.aplicaciones || message.apps || [];
           
           // Use provided deviceId or generate new one
           const currentDeviceId = message.deviceId || deviceId || `device_${nanoid(10)}`;
@@ -163,12 +164,12 @@ export async function registerRoutes(
             message: `Device connected: ${message.deviceName || currentDeviceId}`,
           });
           
-          // Upsert apps
+          // Upsert apps - support both Spanish (paquete/nombre) and English (packageName/label) fields
           const appsToInsert = aplicaciones.map((app: any) => ({
             deviceId: currentDeviceId,
-            packageName: app.paquete,
-            label: app.nombre,
-            category: app.category || null,
+            packageName: app.paquete || app.packageName,
+            label: app.nombre || app.label,
+            category: app.category || app.categoria || null,
           }));
           
           await storage.upsertApps(appsToInsert);
@@ -201,26 +202,31 @@ export async function registerRoutes(
 
         // Gallery/media sync from device
         if (message.tipo === "galeriaSync") {
-          if (!deviceId) {
+          // Use deviceId from message if available (Android app sends it)
+          const currentDeviceId = message.deviceId || deviceId;
+          if (!currentDeviceId) {
             ws.send(JSON.stringify({ status: "error", message: "Device not registered" }));
             return;
           }
           
+          // Store deviceId for future messages if not already set
+          if (!deviceId) deviceId = currentDeviceId;
+          
           const mediaItems = message.items || [];
           for (const item of mediaItems) {
             await storage.createMediaAsset({
-              deviceId,
-              fileName: item.fileName,
-              filePath: item.filePath,
-              mimeType: item.mimeType,
-              fileSize: item.fileSize,
-              thumbnailUrl: item.thumbnailUrl,
-              capturedAt: item.capturedAt ? new Date(item.capturedAt) : null,
+              deviceId: currentDeviceId,
+              fileName: item.fileName || item.name,
+              filePath: item.filePath || item.uri,
+              mimeType: item.mimeType || item.type,
+              fileSize: item.fileSize || item.size,
+              thumbnailUrl: item.thumbnailUrl || item.thumbnail,
+              capturedAt: item.capturedAt || item.dateAdded ? new Date(item.capturedAt || item.dateAdded) : null,
             });
           }
           
           const galleryLog = await storage.createActivityLog({
-            deviceId,
+            deviceId: currentDeviceId,
             type: "info",
             message: `Gallery synced: ${mediaItems.length} items`,
           });
@@ -228,7 +234,7 @@ export async function registerRoutes(
           broadcastToWebPanels({
             tipo: "actualizacion",
             event: "gallerySynced",
-            deviceId,
+            deviceId: currentDeviceId,
             newLogs: [galleryLog],
           });
           
@@ -237,21 +243,31 @@ export async function registerRoutes(
 
         // WebRTC signaling for streaming
         if (message.tipo === "webrtc_signal") {
-          const { targetType, signal, sessionId } = message;
+          // Use deviceId from message if available (Android app sends it)
+          const currentDeviceId = message.deviceId || deviceId;
+          const { targetType, signal, sessionId, signalType, payload } = message;
           
-          if (targetType === "panel") {
+          // Handle Android app format (signalType + payload)
+          const signalData = signal || { type: signalType, payload };
+          
+          if (targetType === "panel" || currentDeviceId) {
             // Signal from device to web panel
             broadcastToWebPanels({
               tipo: "webrtc_signal",
-              from: deviceId,
-              signal,
+              from: currentDeviceId,
+              signal: signalData,
+              signalType: signalType,
+              payload: payload,
               sessionId,
             });
           } else if (targetType === "device" && message.targetDeviceId) {
             // Signal from web panel to device
             sendToDevice(message.targetDeviceId, {
               tipo: "webrtc_signal",
-              signal,
+              action: "webrtc_signal",
+              signal: signalData,
+              signalType: signalType,
+              payload: payload,
               sessionId,
             });
           }
@@ -259,12 +275,22 @@ export async function registerRoutes(
 
         // Device info update (battery, location, etc.)
         if (message.tipo === "infoDispositivo") {
-          if (!deviceId) return;
+          // Use deviceId from message if available (Android app sends it)
+          const currentDeviceId = message.deviceId || deviceId;
+          if (!currentDeviceId) return;
           
-          await storage.updateDeviceInfo(deviceId, {
+          // Store deviceId for future messages if not already set
+          if (!deviceId) {
+            deviceId = currentDeviceId;
+            deviceConnections.set(currentDeviceId, ws);
+          }
+          
+          await storage.updateDeviceInfo(currentDeviceId, {
             batteryLevel: message.batteryLevel,
             location: message.location,
           });
+          
+          await storage.updateDeviceConnection(currentDeviceId, true);
           
           const devices = await storage.getDevices();
           broadcastToWebPanels({
@@ -324,6 +350,7 @@ export async function registerRoutes(
           
           const sent = sendToDevice(targetDeviceId, {
             tipo: "iniciarStreaming",
+            action: "START_STREAM",
             sessionId,
             streamType,
           });
@@ -360,6 +387,7 @@ export async function registerRoutes(
           await storage.endStreamSession(sessionId);
           sendToDevice(targetDeviceId, {
             tipo: "detenerStreaming",
+            action: "STOP_STREAM",
             sessionId,
           });
           
