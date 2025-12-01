@@ -182,6 +182,16 @@ class MainActivity : AppCompatActivity() {
     }
     
     private fun handleDeepLink(intent: Intent) {
+        // Handle Intent extras from PairingActivity
+        val extraServerUrl = intent.getStringExtra("serverUrl")
+        val extraToken = intent.getStringExtra("token")
+        if (extraServerUrl != null && extraToken != null) {
+            Log.d(TAG, "Pairing via Intent extras: token=$extraToken, server=$extraServerUrl")
+            pairDevice(extraToken, extraServerUrl)
+            return
+        }
+        
+        // Handle deep link URI
         val data: Uri? = intent.data
         if (data != null && data.path?.startsWith("/pair/") == true) {
             val token = data.lastPathSegment

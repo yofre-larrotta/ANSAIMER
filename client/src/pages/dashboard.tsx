@@ -297,63 +297,135 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Quick Actions */}
-        {selectedDeviceId && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            <Link href={`/stream/${selectedDeviceId}`}>
-              <Card className="cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all group">
-                <CardContent className="p-4 flex flex-col items-center text-center gap-3">
-                  <div className="h-12 w-12 rounded-xl bg-blue-500/10 flex items-center justify-center group-hover:bg-blue-500/20 transition-colors">
-                    <Monitor className="h-6 w-6 text-blue-500" />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-sm">View Screen</p>
-                    <p className="text-xs text-muted-foreground">See device screen live</p>
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
-            <Link href={`/stream/${selectedDeviceId}`}>
-              <Card className="cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all group">
-                <CardContent className="p-4 flex flex-col items-center text-center gap-3">
-                  <div className="h-12 w-12 rounded-xl bg-green-500/10 flex items-center justify-center group-hover:bg-green-500/20 transition-colors">
-                    <Camera className="h-6 w-6 text-green-500" />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-sm">Live Camera</p>
-                    <p className="text-xs text-muted-foreground">View device camera</p>
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
-            <Link href={`/stream/${selectedDeviceId}`}>
-              <Card className="cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all group">
-                <CardContent className="p-4 flex flex-col items-center text-center gap-3">
-                  <div className="h-12 w-12 rounded-xl bg-purple-500/10 flex items-center justify-center group-hover:bg-purple-500/20 transition-colors">
-                    <Mic className="h-6 w-6 text-purple-500" />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-sm">Listen</p>
-                    <p className="text-xs text-muted-foreground">Hear surroundings</p>
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
-            <Link href={`/gallery/${selectedDeviceId}`}>
-              <Card className="cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all group">
-                <CardContent className="p-4 flex flex-col items-center text-center gap-3">
-                  <div className="h-12 w-12 rounded-xl bg-orange-500/10 flex items-center justify-center group-hover:bg-orange-500/20 transition-colors">
-                    <Image className="h-6 w-6 text-orange-500" />
-                  </div>
-                  <div>
-                    <p className="font-semibold text-sm">Gallery</p>
-                    <p className="text-xs text-muted-foreground">View device photos</p>
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
+        {/* Quick Actions - Always visible */}
+        <div>
+          <div className="flex items-center justify-between mb-4">
+            <h2 className="text-xl font-heading font-bold">Quick Actions</h2>
+            {!selectedDeviceId && (
+              <Badge variant="outline" className="text-amber-600 border-amber-300 bg-amber-50">
+                Requires device connection
+              </Badge>
+            )}
           </div>
-        )}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            {selectedDeviceId ? (
+              <Link href={`/stream/${selectedDeviceId}?type=screen`}>
+                <Card className="cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all group" data-testid="action-view-screen">
+                  <CardContent className="p-4 flex flex-col items-center text-center gap-3">
+                    <div className="h-12 w-12 rounded-xl bg-blue-500/10 flex items-center justify-center group-hover:bg-blue-500/20 transition-colors">
+                      <Monitor className="h-6 w-6 text-blue-500" />
+                    </div>
+                    <div>
+                      <p className="font-semibold text-sm">View Screen</p>
+                      <p className="text-xs text-muted-foreground">See device screen live</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            ) : (
+              <Link href="/pairing">
+                <Card className="cursor-pointer hover:border-amber-500/50 hover:bg-amber-500/5 transition-all group border-dashed opacity-75" data-testid="action-view-screen-disabled">
+                  <CardContent className="p-4 flex flex-col items-center text-center gap-3">
+                    <div className="h-12 w-12 rounded-xl bg-blue-500/10 flex items-center justify-center">
+                      <Monitor className="h-6 w-6 text-blue-500/50" />
+                    </div>
+                    <div>
+                      <p className="font-semibold text-sm">View Screen</p>
+                      <p className="text-xs text-amber-600">Connect device first</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            )}
+            {selectedDeviceId ? (
+              <Link href={`/stream/${selectedDeviceId}?type=camera`}>
+                <Card className="cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all group" data-testid="action-live-camera">
+                  <CardContent className="p-4 flex flex-col items-center text-center gap-3">
+                    <div className="h-12 w-12 rounded-xl bg-green-500/10 flex items-center justify-center group-hover:bg-green-500/20 transition-colors">
+                      <Camera className="h-6 w-6 text-green-500" />
+                    </div>
+                    <div>
+                      <p className="font-semibold text-sm">Live Camera</p>
+                      <p className="text-xs text-muted-foreground">View device camera</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            ) : (
+              <Link href="/pairing">
+                <Card className="cursor-pointer hover:border-amber-500/50 hover:bg-amber-500/5 transition-all group border-dashed opacity-75" data-testid="action-live-camera-disabled">
+                  <CardContent className="p-4 flex flex-col items-center text-center gap-3">
+                    <div className="h-12 w-12 rounded-xl bg-green-500/10 flex items-center justify-center">
+                      <Camera className="h-6 w-6 text-green-500/50" />
+                    </div>
+                    <div>
+                      <p className="font-semibold text-sm">Live Camera</p>
+                      <p className="text-xs text-amber-600">Connect device first</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            )}
+            {selectedDeviceId ? (
+              <Link href={`/stream/${selectedDeviceId}?type=microphone`}>
+                <Card className="cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all group" data-testid="action-microphone">
+                  <CardContent className="p-4 flex flex-col items-center text-center gap-3">
+                    <div className="h-12 w-12 rounded-xl bg-purple-500/10 flex items-center justify-center group-hover:bg-purple-500/20 transition-colors">
+                      <Mic className="h-6 w-6 text-purple-500" />
+                    </div>
+                    <div>
+                      <p className="font-semibold text-sm">Listen</p>
+                      <p className="text-xs text-muted-foreground">Hear surroundings</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            ) : (
+              <Link href="/pairing">
+                <Card className="cursor-pointer hover:border-amber-500/50 hover:bg-amber-500/5 transition-all group border-dashed opacity-75" data-testid="action-microphone-disabled">
+                  <CardContent className="p-4 flex flex-col items-center text-center gap-3">
+                    <div className="h-12 w-12 rounded-xl bg-purple-500/10 flex items-center justify-center">
+                      <Mic className="h-6 w-6 text-purple-500/50" />
+                    </div>
+                    <div>
+                      <p className="font-semibold text-sm">Listen</p>
+                      <p className="text-xs text-amber-600">Connect device first</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            )}
+            {selectedDeviceId ? (
+              <Link href={`/gallery/${selectedDeviceId}`}>
+                <Card className="cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all group" data-testid="action-gallery">
+                  <CardContent className="p-4 flex flex-col items-center text-center gap-3">
+                    <div className="h-12 w-12 rounded-xl bg-orange-500/10 flex items-center justify-center group-hover:bg-orange-500/20 transition-colors">
+                      <Image className="h-6 w-6 text-orange-500" />
+                    </div>
+                    <div>
+                      <p className="font-semibold text-sm">Gallery</p>
+                      <p className="text-xs text-muted-foreground">View device photos</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            ) : (
+              <Link href="/pairing">
+                <Card className="cursor-pointer hover:border-amber-500/50 hover:bg-amber-500/5 transition-all group border-dashed opacity-75" data-testid="action-gallery-disabled">
+                  <CardContent className="p-4 flex flex-col items-center text-center gap-3">
+                    <div className="h-12 w-12 rounded-xl bg-orange-500/10 flex items-center justify-center">
+                      <Image className="h-6 w-6 text-orange-500/50" />
+                    </div>
+                    <div>
+                      <p className="font-semibold text-sm">Gallery</p>
+                      <p className="text-xs text-amber-600">Connect device first</p>
+                    </div>
+                  </CardContent>
+                </Card>
+              </Link>
+            )}
+          </div>
+        </div>
 
         {/* Add Device Button (when no devices) */}
         {devices.length === 0 && (
