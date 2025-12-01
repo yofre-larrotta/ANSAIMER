@@ -21,6 +21,9 @@ interface WebSocketMessage {
   newLogs?: ActivityLog[];
   app?: App;
   deviceId?: string;
+  sessionId?: string;
+  streamType?: string;
+  frameData?: string;
 }
 
 export function useWebSocket(selectedDeviceId: string | null) {
@@ -130,6 +133,26 @@ export function useWebSocket(selectedDeviceId: string | null) {
     }
   }, []);
 
+  const startStreaming = useCallback((targetDeviceId: string, streamType: 'screen' | 'camera' | 'microphone') => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({
+        tipo: "iniciarStreaming",
+        targetDeviceId,
+        streamType,
+      }));
+    }
+  }, []);
+
+  const stopStreaming = useCallback((sessionId: string, targetDeviceId: string) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({
+        tipo: "detenerStreaming",
+        sessionId,
+        targetDeviceId,
+      }));
+    }
+  }, []);
+
   useEffect(() => {
     connect();
     
@@ -164,5 +187,8 @@ export function useWebSocket(selectedDeviceId: string | null) {
     logs: logsForDevice,
     allLogs: state.allLogs,
     sendCommand,
+    startStreaming,
+    stopStreaming,
+    wsRef,
   };
 }

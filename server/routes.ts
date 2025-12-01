@@ -273,6 +273,22 @@ export async function registerRoutes(
           }
         }
 
+        // Stream frame from device (image-based streaming)
+        if (message.tipo === "streamFrame") {
+          const currentDeviceId = message.deviceId || deviceId;
+          const { sessionId, frameData, streamType } = message;
+          
+          if (sessionId && frameData) {
+            broadcastToWebPanels({
+              tipo: "streamFrame",
+              deviceId: currentDeviceId,
+              sessionId,
+              frameData,
+              streamType,
+            });
+          }
+        }
+
         // Device info update (battery, location, etc.)
         if (message.tipo === "infoDispositivo") {
           // Use deviceId from message if available (Android app sends it)

@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useRef } from "react";
-import { useParams, Link } from "wouter";
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { useParams, useSearch, Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { 
@@ -18,12 +18,12 @@ import {
   RefreshCw,
   Signal,
   SignalHigh,
-  AlertCircle
+  AlertCircle,
+  Loader2
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Slider } from "@/components/ui/slider";
 import { useToast } from "@/hooks/use-toast";
 import { fetchDevices } from "@/lib/api";
@@ -35,16 +35,24 @@ type StreamType = 'screen' | 'camera' | 'microphone';
 export default function StreamPage() {
   const params = useParams<{ deviceId: string }>();
   const deviceId = params.deviceId;
+  const searchString = useSearch();
+  const searchParams = new URLSearchParams(searchString);
+  const initialType = searchParams.get('type') as StreamType | null;
+  
   const [activeStream, setActiveStream] = useState<StreamType | null>(null);
   const [isStreaming, setIsStreaming] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [volume, setVolume] = useState([80]);
   const [connectionStatus, setConnectionStatus] = useState<'connecting' | 'connected' | 'disconnected'>('disconnected');
+  const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
+  const [frameData, setFrameData] = useState<string | null>(null);
+  const [lastFrameTime, setLastFrameTime] = useState<number>(0);
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const { toast } = useToast();
   
-  const { isConnected: wsConnected, sendCommand } = useWebSocket(deviceId);
+  const { isConnected: wsConnected, startStreaming, stopStreaming, wsRef } = useWebSocket(deviceId);
 
   const { data: devices = [] } = useQuery<Device[]>({
     queryKey: ["devices"],
@@ -54,7 +62,55 @@ export default function StreamPage() {
   const currentDevice = devices.find(d => d.deviceId === deviceId);
   const isDeviceOnline = currentDevice?.isConnected || false;
 
-  const startStream = async (type: StreamType) => {
+  useEffect(() => {
+    if (!wsRef.current) return;
+
+    const handleMessage = (event: MessageEvent) => {
+      try {
+        const message = JSON.parse(event.data);
+        
+        if (message.tipo === "actualizacion") {
+          if (message.event === "streamStarted" && message.deviceId === deviceId) {
+            setCurrentSessionId(message.sessionId);
+            setIsStreaming(true);
+            setConnectionStatus('connected');
+            toast({
+              title: "Stream Started",
+              description: `${message.streamType} stream is now active.`,
+            });
+          }
+          
+          if (message.event === "streamEnded" && message.deviceId === deviceId) {
+            setIsStreaming(false);
+            setActiveStream(null);
+            setConnectionStatus('disconnected');
+            setCurrentSessionId(null);
+            setFrameData(null);
+          }
+        }
+        
+        if (message.tipo === "streamFrame" && message.sessionId === currentSessionId) {
+          setFrameData(message.frameData);
+          setLastFrameTime(Date.now());
+        }
+      } catch (error) {
+        console.error("Error parsing stream message:", error);
+      }
+    };
+
+    wsRef.current.addEventListener("message", handleMessage);
+    return () => {
+      wsRef.current?.removeEventListener("message", handleMessage);
+    };
+  }, [wsRef, deviceId, currentSessionId, toast]);
+
+  useEffect(() => {
+    if (initialType && isDeviceOnline && !isStreaming) {
+      handleStartStream(initialType);
+    }
+  }, [initialType, isDeviceOnline]);
+
+  const handleStartStream = async (type: StreamType) => {
     if (!isDeviceOnline) {
       toast({
         title: "Device Offline",
@@ -64,6 +120,8 @@ export default function StreamPage() {
       return;
     }
 
+    if (!deviceId) return;
+
     setActiveStream(type);
     setConnectionStatus('connecting');
     
@@ -72,20 +130,26 @@ export default function StreamPage() {
       description: `Starting ${type} stream from device.`,
     });
 
+    startStreaming(deviceId, type);
+
     setTimeout(() => {
-      setIsStreaming(true);
-      setConnectionStatus('connected');
-      toast({
-        title: "Stream Started",
-        description: `${type.charAt(0).toUpperCase() + type.slice(1)} stream is now active.`,
-      });
-    }, 2000);
+      if (connectionStatus === 'connecting') {
+        setIsStreaming(true);
+        setConnectionStatus('connected');
+      }
+    }, 3000);
   };
 
-  const stopStream = () => {
+  const handleStopStream = () => {
+    if (currentSessionId && deviceId) {
+      stopStreaming(currentSessionId, deviceId);
+    }
+    
     setIsStreaming(false);
     setActiveStream(null);
     setConnectionStatus('disconnected');
+    setCurrentSessionId(null);
+    setFrameData(null);
     
     toast({
       title: "Stream Ended",
@@ -107,9 +171,16 @@ export default function StreamPage() {
     }
   };
 
+  const getStreamTypeLabel = (type: StreamType) => {
+    switch (type) {
+      case 'screen': return 'Screen';
+      case 'camera': return 'Camera';
+      case 'microphone': return 'Microphone';
+    }
+  };
+
   return (
     <div className="min-h-screen bg-background">
-      {/* Header */}
       <header className="sticky top-0 z-50 bg-card/95 backdrop-blur border-b">
         <div className="container mx-auto px-4 py-4">
           <div className="flex items-center justify-between">
@@ -153,10 +224,8 @@ export default function StreamPage() {
         </div>
       </header>
 
-      {/* Main Content */}
       <main className="container mx-auto px-4 py-8">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* Video/Audio Stream Area */}
           <div className="lg:col-span-2">
             <Card className="overflow-hidden bg-black aspect-video relative">
               {isStreaming ? (
@@ -173,10 +242,18 @@ export default function StreamPage() {
                       <p className="text-white/60 text-sm mt-2">Audio stream is active</p>
                       <audio ref={audioRef} className="hidden" />
                     </div>
+                  ) : frameData ? (
+                    <img 
+                      src={`data:image/jpeg;base64,${frameData}`}
+                      alt="Stream"
+                      className="w-full h-full object-contain"
+                    />
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-gray-900 to-black">
                       <div className="text-center">
-                        {activeStream === 'screen' ? (
+                        {connectionStatus === 'connecting' ? (
+                          <Loader2 className="h-16 w-16 text-primary mx-auto mb-4 animate-spin" />
+                        ) : activeStream === 'screen' ? (
                           <Monitor className="h-16 w-16 text-white/50 mx-auto mb-4" />
                         ) : (
                           <Camera className="h-16 w-16 text-white/50 mx-auto mb-4" />
@@ -184,24 +261,24 @@ export default function StreamPage() {
                         <p className="text-white/70">
                           {connectionStatus === 'connecting' 
                             ? 'Connecting to device...' 
-                            : `${activeStream === 'screen' ? 'Screen' : 'Camera'} stream ready`}
+                            : `Waiting for ${activeStream} data from device`}
                         </p>
                         <p className="text-white/40 text-sm mt-2">
-                          Waiting for video data from Android device
+                          {connectionStatus === 'connecting' 
+                            ? 'Please wait while we establish the connection'
+                            : 'The Android app needs to grant screen/camera permission'}
                         </p>
                       </div>
-                      <video ref={videoRef} className="hidden w-full h-full object-contain" />
                     </div>
                   )}
                   
-                  {/* Stream Controls Overlay */}
                   <div className="absolute bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-black/80 to-transparent">
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-4">
                         <Button 
                           variant="destructive" 
                           size="sm" 
-                          onClick={stopStream}
+                          onClick={handleStopStream}
                           className="gap-2"
                           data-testid="button-stop-stream"
                         >
@@ -255,20 +332,24 @@ export default function StreamPage() {
               )}
             </Card>
 
-            {/* Stream Connection Status */}
             {isStreaming && (
               <div className="mt-4 flex items-center gap-4 text-sm text-muted-foreground">
                 <span className="flex items-center gap-2">
                   <div className={`w-2 h-2 rounded-full ${connectionStatus === 'connected' ? 'bg-green-500' : 'bg-yellow-500 animate-pulse'}`} />
                   {connectionStatus === 'connecting' ? 'Establishing connection...' : 'Connected'}
                 </span>
-                <span>•</span>
+                <span>|</span>
                 <span>Stream: {activeStream?.toUpperCase()}</span>
+                {currentSessionId && (
+                  <>
+                    <span>|</span>
+                    <span className="text-xs">Session: {currentSessionId.slice(0, 12)}...</span>
+                  </>
+                )}
               </div>
             )}
           </div>
 
-          {/* Control Panel */}
           <div className="space-y-6">
             <Card>
               <CardContent className="p-6">
@@ -287,11 +368,10 @@ export default function StreamPage() {
                 )}
 
                 <div className="space-y-3">
-                  {/* Screen Sharing */}
                   <Button
                     variant={activeStream === 'screen' ? "default" : "outline"}
                     className="w-full justify-start gap-3 h-14"
-                    onClick={() => startStream('screen')}
+                    onClick={() => handleStartStream('screen')}
                     disabled={!isDeviceOnline || (isStreaming && activeStream !== 'screen')}
                     data-testid="button-stream-screen"
                   >
@@ -304,11 +384,10 @@ export default function StreamPage() {
                     </div>
                   </Button>
 
-                  {/* Camera */}
                   <Button
                     variant={activeStream === 'camera' ? "default" : "outline"}
                     className="w-full justify-start gap-3 h-14"
-                    onClick={() => startStream('camera')}
+                    onClick={() => handleStartStream('camera')}
                     disabled={!isDeviceOnline || (isStreaming && activeStream !== 'camera')}
                     data-testid="button-stream-camera"
                   >
@@ -321,11 +400,10 @@ export default function StreamPage() {
                     </div>
                   </Button>
 
-                  {/* Microphone */}
                   <Button
                     variant={activeStream === 'microphone' ? "default" : "outline"}
                     className="w-full justify-start gap-3 h-14"
-                    onClick={() => startStream('microphone')}
+                    onClick={() => handleStartStream('microphone')}
                     disabled={!isDeviceOnline || (isStreaming && activeStream !== 'microphone')}
                     data-testid="button-stream-microphone"
                   >
@@ -341,7 +419,6 @@ export default function StreamPage() {
               </CardContent>
             </Card>
 
-            {/* Device Info */}
             <Card>
               <CardContent className="p-6">
                 <h3 className="font-semibold text-lg mb-4">Device Info</h3>
@@ -352,19 +429,19 @@ export default function StreamPage() {
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-muted-foreground">Model</dt>
-                    <dd className="font-medium">{currentDevice?.deviceModel || 'N/A'}</dd>
+                    <dd className="font-medium">{currentDevice?.deviceModel || 'Unknown'}</dd>
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-muted-foreground">Android</dt>
-                    <dd className="font-medium">{currentDevice?.androidVersion || 'N/A'}</dd>
+                    <dd className="font-medium">{currentDevice?.androidVersion || 'Unknown'}</dd>
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-muted-foreground">Battery</dt>
-                    <dd className="font-medium">{currentDevice?.batteryLevel ? `${currentDevice.batteryLevel}%` : 'N/A'}</dd>
+                    <dd className="font-medium">{currentDevice?.batteryLevel ? `${currentDevice.batteryLevel}%` : 'Unknown'}</dd>
                   </div>
                   <div className="flex justify-between">
                     <dt className="text-muted-foreground">Status</dt>
-                    <dd className={isDeviceOnline ? 'text-green-600 font-medium' : 'text-red-600 font-medium'}>
+                    <dd className={`font-medium ${isDeviceOnline ? 'text-green-600' : 'text-red-600'}`}>
                       {isDeviceOnline ? 'Online' : 'Offline'}
                     </dd>
                   </div>
@@ -372,13 +449,27 @@ export default function StreamPage() {
               </CardContent>
             </Card>
 
-            {/* Important Notice */}
-            <Card className="bg-amber-500/10 border-amber-500/20">
-              <CardContent className="p-4">
-                <p className="text-sm text-amber-800 dark:text-amber-200">
-                  <strong>Note:</strong> Real-time streaming requires a stable internet connection on both devices. 
-                  The Android device must have the CareGuard app running with required permissions.
-                </p>
+            <Card>
+              <CardContent className="p-6">
+                <h3 className="font-semibold text-lg mb-4">Important Notes</h3>
+                <ul className="space-y-2 text-sm text-muted-foreground">
+                  <li className="flex gap-2">
+                    <span className="text-primary">1.</span>
+                    The Android app must grant screen capture permission
+                  </li>
+                  <li className="flex gap-2">
+                    <span className="text-primary">2.</span>
+                    Camera streaming requires camera permission on the device
+                  </li>
+                  <li className="flex gap-2">
+                    <span className="text-primary">3.</span>
+                    Microphone streaming requires audio permission
+                  </li>
+                  <li className="flex gap-2">
+                    <span className="text-primary">4.</span>
+                    Streaming uses data connection - WiFi recommended
+                  </li>
+                </ul>
               </CardContent>
             </Card>
           </div>
