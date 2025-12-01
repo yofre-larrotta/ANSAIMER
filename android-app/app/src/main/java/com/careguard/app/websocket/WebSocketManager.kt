@@ -259,6 +259,19 @@ class WebSocketManager(
         send(json.encodeToString(message))
     }
     
+    fun sendStreamFrame(sessionId: String, frameData: String, streamType: String) {
+        val deviceId = preferencesManager.deviceId ?: return
+        
+        val message = StreamFrameMessage(
+            deviceId = deviceId,
+            sessionId = sessionId,
+            frameData = frameData,
+            streamType = streamType
+        )
+        
+        send(json.encodeToString(message))
+    }
+    
     private fun send(message: String): Boolean {
         return try {
             val result = webSocket?.send(message) ?: false

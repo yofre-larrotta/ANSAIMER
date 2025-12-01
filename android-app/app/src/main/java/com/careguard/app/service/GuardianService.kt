@@ -22,7 +22,7 @@ import com.careguard.app.CareGuardApp
 import com.careguard.app.R
 import com.careguard.app.data.*
 import com.careguard.app.ui.MainActivity
-import com.careguard.app.webrtc.WebRTCManager
+import com.careguard.app.streaming.StreamingManager
 import com.careguard.app.websocket.ConnectionState
 import com.careguard.app.websocket.WebSocketManager
 import com.google.android.gms.location.*
@@ -56,7 +56,7 @@ class GuardianService : Service() {
     
     private lateinit var preferencesManager: PreferencesManager
     private lateinit var webSocketManager: WebSocketManager
-    private lateinit var webRTCManager: WebRTCManager
+    private lateinit var streamingManager: StreamingManager
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     
     private var currentLocation: LocationInfo? = null
@@ -72,11 +72,10 @@ class GuardianService : Service() {
         
         preferencesManager = PreferencesManager(this)
         webSocketManager = WebSocketManager(preferencesManager)
-        webRTCManager = WebRTCManager(this, webSocketManager)
+        streamingManager = StreamingManager(this, webSocketManager)
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         
         setupWebSocketCallbacks()
-        webRTCManager.initialize()
         
         registerBatteryReceiver()
     }
@@ -110,7 +109,7 @@ class GuardianService : Service() {
         
         scope.cancel()
         webSocketManager.disconnect()
-        webRTCManager.release()
+        streamingManager.release()
         
         try {
             unregisterReceiver(batteryReceiver)
@@ -133,6 +132,10 @@ class GuardianService : Service() {
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setShowWhen(false)
+            .setLocalOnly(true)
             .build()
     }
     
@@ -143,26 +146,31 @@ class GuardianService : Service() {
         
         webSocketManager.onStreamStartRequested = { sessionId, streamType ->
             scope.launch {
+                Log.d(TAG, "Stream start requested: type=$streamType, sessionId=$sessionId")
                 when (streamType) {
-                    "camera" -> webRTCManager.startCameraStream(sessionId)
-                    "microphone" -> webRTCManager.startMicrophoneStream(sessionId)
+                    "camera" -> streamingManager.startCameraStream(sessionId)
                     "screen" -> {
                         screenCaptureData?.let { data ->
                             if (screenCaptureResultCode != 0) {
-                                webRTCManager.startScreenStream(sessionId, screenCaptureResultCode, data)
+                                streamingManager.startScreenStream(sessionId, screenCaptureResultCode, data)
+                            } else {
+                                Log.e(TAG, "Screen capture permission not granted")
                             }
-                        }
+                        } ?: Log.e(TAG, "Screen capture data not available")
+                    }
+                    "microphone" -> {
+                        Log.d(TAG, "Microphone streaming not implemented yet")
                     }
                 }
             }
         }
         
         webSocketManager.onStreamStopRequested = { sessionId ->
-            webRTCManager.stopStream()
+            streamingManager.stopStream()
         }
         
         webSocketManager.onWebRTCSignal = { sessionId, signalType, payload ->
-            webRTCManager.handleWebRTCSignal(sessionId, signalType, payload)
+            Log.d(TAG, "WebRTC signal received but using frame-based streaming")
         }
     }
     

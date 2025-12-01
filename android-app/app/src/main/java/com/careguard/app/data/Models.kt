@@ -98,3 +98,12 @@ data class StreamStartCommand(
     val sessionId: String,
     val streamType: String
 )
+
+@Serializable
+data class StreamFrameMessage(
+    val tipo: String = "streamFrame",
+    val deviceId: String,
+    val sessionId: String,
+    val frameData: String,
+    val streamType: String
+)

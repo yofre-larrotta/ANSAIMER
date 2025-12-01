@@ -11,10 +11,12 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.provider.Settings
 import android.util.Log
 import android.view.View
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -30,6 +32,8 @@ class MainActivity : AppCompatActivity() {
     
     companion object {
         private const val TAG = "MainActivity"
+        private const val PREFS_KEY_PERMISSIONS_GRANTED = "permissions_granted"
+        private const val PREFS_KEY_SCREEN_CAPTURE_GRANTED = "screen_capture_granted"
     }
     
     private lateinit var binding: ActivityMainBinding
@@ -37,6 +41,7 @@ class MainActivity : AppCompatActivity() {
     
     private var guardianService: GuardianService? = null
     private var serviceBound = false
+    private var isRequestingPermissions = false
     
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -63,17 +68,29 @@ class MainActivity : AppCompatActivity() {
         } else {
             add(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            add(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+        }
     }
     
     private val permissionsLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        val allGranted = permissions.all { it.value }
+        isRequestingPermissions = false
+        val allGranted = permissions.filter { !it.key.contains("BACKGROUND") }.all { it.value }
+        
         if (allGranted) {
-            checkPairingStatus()
+            savePermissionsGranted()
+            requestScreenCapturePermission()
         } else {
-            Toast.makeText(this, "Some permissions were denied", Toast.LENGTH_SHORT).show()
+            showPermissionDeniedDialog()
         }
+    }
+    
+    private val backgroundLocationLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        requestScreenCapturePermission()
     }
     
     private val screenCaptureLauncher = registerForActivityResult(
@@ -81,7 +98,12 @@ class MainActivity : AppCompatActivity() {
     ) { result ->
         if (result.resultCode == RESULT_OK && result.data != null) {
             guardianService?.setScreenCapturePermission(result.resultCode, result.data!!)
+            saveScreenCaptureGranted()
             Log.d(TAG, "Screen capture permission granted")
+            proceedAfterPermissions()
+        } else {
+            Log.d(TAG, "Screen capture permission denied")
+            proceedAfterPermissions()
         }
     }
     
@@ -93,7 +115,12 @@ class MainActivity : AppCompatActivity() {
         preferencesManager = PreferencesManager(this)
         
         setupUI()
-        handleDeepLink(intent)
+        
+        if (!arePermissionsGranted()) {
+            requestAllPermissionsUpfront()
+        } else {
+            handleDeepLink(intent)
+        }
     }
     
     override fun onNewIntent(intent: Intent?) {
@@ -122,11 +149,15 @@ class MainActivity : AppCompatActivity() {
     
     private fun setupUI() {
         binding.btnScanQr.setOnClickListener {
-            startActivity(Intent(this, PairingActivity::class.java))
+            if (arePermissionsGranted()) {
+                startActivity(Intent(this, PairingActivity::class.java))
+            } else {
+                requestAllPermissionsUpfront()
+            }
         }
         
         binding.btnRequestPermissions.setOnClickListener {
-            requestPermissions()
+            requestAllPermissionsUpfront()
         }
         
         binding.btnScreenCapture.setOnClickListener {
@@ -142,7 +173,7 @@ class MainActivity : AppCompatActivity() {
     
     private fun updateUI() {
         val isPaired = preferencesManager.isPaired
-        val hasPermissions = hasAllPermissions()
+        val hasPermissions = arePermissionsGranted()
         
         if (isPaired) {
             binding.layoutPairing.visibility = View.GONE
@@ -155,34 +186,113 @@ class MainActivity : AppCompatActivity() {
         }
         
         binding.btnRequestPermissions.visibility = if (hasPermissions) View.GONE else View.VISIBLE
-        binding.btnScreenCapture.visibility = if (isPaired && hasPermissions) View.VISIBLE else View.GONE
+        binding.btnScreenCapture.visibility = if (isPaired && hasPermissions && !isScreenCaptureGranted()) View.VISIBLE else View.GONE
     }
     
-    private fun hasAllPermissions(): Boolean {
-        return requiredPermissions.all {
+    private fun arePermissionsGranted(): Boolean {
+        val basicPermissions = requiredPermissions.filter { !it.contains("BACKGROUND") }
+        return basicPermissions.all {
             ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
         }
     }
     
-    private fun requestPermissions() {
-        val permissionsToRequest = requiredPermissions.filter {
+    private fun isScreenCaptureGranted(): Boolean {
+        return getSharedPreferences("careguard_prefs", Context.MODE_PRIVATE)
+            .getBoolean(PREFS_KEY_SCREEN_CAPTURE_GRANTED, false)
+    }
+    
+    private fun savePermissionsGranted() {
+        getSharedPreferences("careguard_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(PREFS_KEY_PERMISSIONS_GRANTED, true)
+            .apply()
+    }
+    
+    private fun saveScreenCaptureGranted() {
+        getSharedPreferences("careguard_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(PREFS_KEY_SCREEN_CAPTURE_GRANTED, true)
+            .apply()
+    }
+    
+    private fun requestAllPermissionsUpfront() {
+        if (isRequestingPermissions) return
+        isRequestingPermissions = true
+        
+        val permissionsToRequest = requiredPermissions.filter { 
+            !it.contains("BACKGROUND") && 
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
         
         if (permissionsToRequest.isNotEmpty()) {
             permissionsLauncher.launch(permissionsToRequest.toTypedArray())
         } else {
-            checkPairingStatus()
+            isRequestingPermissions = false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                requestBackgroundLocation()
+            } else {
+                requestScreenCapturePermission()
+            }
+        }
+    }
+    
+    private fun requestBackgroundLocation() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_BACKGROUND_LOCATION) 
+                != PackageManager.PERMISSION_GRANTED) {
+                AlertDialog.Builder(this)
+                    .setTitle("Background Location")
+                    .setMessage("For continuous location monitoring, please allow 'All the time' location access in the next screen.")
+                    .setPositiveButton("Continue") { _, _ ->
+                        backgroundLocationLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
+                    }
+                    .setNegativeButton("Skip") { _, _ ->
+                        requestScreenCapturePermission()
+                    }
+                    .show()
+            } else {
+                requestScreenCapturePermission()
+            }
         }
     }
     
     private fun requestScreenCapturePermission() {
-        val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+        if (serviceBound || preferencesManager.isPaired) {
+            val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            AlertDialog.Builder(this)
+                .setTitle("Screen Capture Permission")
+                .setMessage("To enable screen viewing, please grant screen capture permission in the next screen.")
+                .setPositiveButton("Continue") { _, _ ->
+                    screenCaptureLauncher.launch(projectionManager.createScreenCaptureIntent())
+                }
+                .setNegativeButton("Skip") { _, _ ->
+                    proceedAfterPermissions()
+                }
+                .show()
+        } else {
+            proceedAfterPermissions()
+        }
+    }
+    
+    private fun proceedAfterPermissions() {
+        updateUI()
+        handleDeepLink(intent)
+    }
+    
+    private fun showPermissionDeniedDialog() {
+        AlertDialog.Builder(this)
+            .setTitle("Permissions Required")
+            .setMessage("This app requires all permissions to function properly. Please grant all permissions in Settings.")
+            .setPositiveButton("Open Settings") { _, _ ->
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                intent.data = Uri.fromParts("package", packageName, null)
+                startActivity(intent)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
     
     private fun handleDeepLink(intent: Intent) {
-        // Handle Intent extras from PairingActivity
         val extraServerUrl = intent.getStringExtra("serverUrl")
         val extraToken = intent.getStringExtra("token")
         if (extraServerUrl != null && extraToken != null) {
@@ -191,7 +301,6 @@ class MainActivity : AppCompatActivity() {
             return
         }
         
-        // Handle deep link URI
         val data: Uri? = intent.data
         if (data != null && data.path?.startsWith("/pair/") == true) {
             val token = data.lastPathSegment
@@ -217,10 +326,10 @@ class MainActivity : AppCompatActivity() {
         preferencesManager.deviceId = java.util.UUID.randomUUID().toString()
         preferencesManager.isPaired = true
         
-        if (hasAllPermissions()) {
+        if (arePermissionsGranted()) {
             startService()
         } else {
-            requestPermissions()
+            requestAllPermissionsUpfront()
         }
         
         updateUI()
@@ -239,6 +348,10 @@ class MainActivity : AppCompatActivity() {
     private fun disconnect() {
         GuardianService.stop(this)
         preferencesManager.clearAll()
+        getSharedPreferences("careguard_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(PREFS_KEY_SCREEN_CAPTURE_GRANTED, false)
+            .apply()
         updateUI()
         Toast.makeText(this, "Disconnected", Toast.LENGTH_SHORT).show()
     }

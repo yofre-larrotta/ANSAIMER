@@ -1,0 +1,526 @@
+package com.careguard.app.streaming
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.ImageFormat
+import android.graphics.PixelFormat
+import android.hardware.camera2.*
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.Image
+import android.media.ImageReader
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Handler
+import android.os.HandlerThread
+import android.util.Base64
+import android.util.Log
+import android.view.Surface
+import com.careguard.app.websocket.WebSocketManager
+import kotlinx.coroutines.*
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+
+class StreamingManager(
+    private val context: Context,
+    private val webSocketManager: WebSocketManager
+) {
+    companion object {
+        private const val TAG = "StreamingManager"
+        private const val FRAME_INTERVAL_MS = 200L
+        private const val JPEG_QUALITY = 40
+        private const val CAMERA_WIDTH = 480
+        private const val CAMERA_HEIGHT = 640
+        private const val SCREEN_WIDTH = 540
+        private const val SCREEN_HEIGHT = 960
+        private const val MAX_FRAME_SIZE_BYTES = 100_000
+    }
+    
+    private var currentSessionId: String? = null
+    private var currentStreamType: String? = null
+    private val isStreaming = AtomicBoolean(false)
+    private val lastFrameTime = AtomicLong(0)
+    
+    private var cameraDevice: CameraDevice? = null
+    private var cameraCaptureSession: CameraCaptureSession? = null
+    private var cameraImageReader: ImageReader? = null
+    private var cameraHandler: Handler? = null
+    private var cameraThread: HandlerThread? = null
+    
+    private var mediaProjection: MediaProjection? = null
+    private var virtualDisplay: VirtualDisplay? = null
+    private var screenImageReader: ImageReader? = null
+    private var screenHandler: Handler? = null
+    private var screenThread: HandlerThread? = null
+    
+    private var streamingJob: Job? = null
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    
+    fun startCameraStream(sessionId: String) {
+        if (isStreaming.get()) {
+            Log.w(TAG, "Already streaming, stop first")
+            return
+        }
+        
+        Log.d(TAG, "Starting camera stream for session: $sessionId")
+        currentSessionId = sessionId
+        currentStreamType = "camera"
+        isStreaming.set(true)
+        
+        startCameraCapture()
+    }
+    
+    fun startScreenStream(sessionId: String, resultCode: Int, data: Intent) {
+        if (isStreaming.get()) {
+            Log.w(TAG, "Already streaming, stop first")
+            return
+        }
+        
+        Log.d(TAG, "Starting screen stream for session: $sessionId")
+        currentSessionId = sessionId
+        currentStreamType = "screen"
+        isStreaming.set(true)
+        
+        startScreenCapture(resultCode, data)
+    }
+    
+    fun stopStream() {
+        Log.d(TAG, "Stopping stream")
+        isStreaming.set(false)
+        
+        streamingJob?.cancel()
+        streamingJob = null
+        
+        stopCameraCapture()
+        stopScreenCapture()
+        
+        currentSessionId = null
+        currentStreamType = null
+    }
+    
+    @SuppressLint("MissingPermission")
+    private fun startCameraCapture() {
+        try {
+            cameraThread = HandlerThread("CameraStreamThread").apply { start() }
+            cameraHandler = Handler(cameraThread!!.looper)
+            
+            cameraImageReader = ImageReader.newInstance(
+                CAMERA_WIDTH, 
+                CAMERA_HEIGHT, 
+                ImageFormat.YUV_420_888, 
+                2
+            )
+            
+            cameraImageReader?.setOnImageAvailableListener({ reader ->
+                if (!isStreaming.get()) return@setOnImageAvailableListener
+                
+                val now = System.currentTimeMillis()
+                if (now - lastFrameTime.get() < FRAME_INTERVAL_MS) {
+                    reader.acquireLatestImage()?.close()
+                    return@setOnImageAvailableListener
+                }
+                
+                val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
+                try {
+                    val bitmap = yuvToBitmap(image)
+                    if (bitmap != null) {
+                        sendBitmapFrame(bitmap)
+                        bitmap.recycle()
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error processing camera frame", e)
+                } finally {
+                    image.close()
+                }
+            }, cameraHandler)
+            
+            val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            val cameraId = getFrontCameraId(cameraManager) ?: getBackCameraId(cameraManager)
+            
+            if (cameraId == null) {
+                Log.e(TAG, "No camera available")
+                isStreaming.set(false)
+                return
+            }
+            
+            cameraManager.openCamera(cameraId, object : CameraDevice.StateCallback() {
+                override fun onOpened(camera: CameraDevice) {
+                    Log.d(TAG, "Camera opened")
+                    cameraDevice = camera
+                    createCameraPreviewSession()
+                }
+                
+                override fun onDisconnected(camera: CameraDevice) {
+                    Log.d(TAG, "Camera disconnected")
+                    camera.close()
+                    cameraDevice = null
+                }
+                
+                override fun onError(camera: CameraDevice, error: Int) {
+                    Log.e(TAG, "Camera error: $error")
+                    camera.close()
+                    cameraDevice = null
+                    isStreaming.set(false)
+                }
+            }, cameraHandler)
+            
+        } catch (e: Exception) {
+            Log.e(TAG, "Error starting camera capture", e)
+            isStreaming.set(false)
+        }
+    }
+    
+    private fun createCameraPreviewSession() {
+        try {
+            val surface = cameraImageReader?.surface ?: return
+            
+            val captureRequestBuilder = cameraDevice?.createCaptureRequest(
+                CameraDevice.TEMPLATE_PREVIEW
+            )?.apply {
+                addTarget(surface)
+                set(CaptureRequest.CONTROL_MODE, CameraMetadata.CONTROL_MODE_AUTO)
+            } ?: return
+            
+            cameraDevice?.createCaptureSession(
+                listOf(surface),
+                object : CameraCaptureSession.StateCallback() {
+                    override fun onConfigured(session: CameraCaptureSession) {
+                        Log.d(TAG, "Camera session configured")
+                        cameraCaptureSession = session
+                        
+                        try {
+                            session.setRepeatingRequest(
+                                captureRequestBuilder.build(),
+                                null,
+                                cameraHandler
+                            )
+                        } catch (e: CameraAccessException) {
+                            Log.e(TAG, "Camera access error", e)
+                        }
+                    }
+                    
+                    override fun onConfigureFailed(session: CameraCaptureSession) {
+                        Log.e(TAG, "Camera configuration failed")
+                        isStreaming.set(false)
+                    }
+                },
+                cameraHandler
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Error creating camera session", e)
+            isStreaming.set(false)
+        }
+    }
+    
+    private fun yuvToBitmap(image: Image): Bitmap? {
+        return try {
+            val width = image.width
+            val height = image.height
+            
+            val yPlane = image.planes[0]
+            val uPlane = image.planes[1]
+            val vPlane = image.planes[2]
+            
+            val yBuffer = yPlane.buffer.duplicate()
+            val uBuffer = uPlane.buffer.duplicate()
+            val vBuffer = vPlane.buffer.duplicate()
+            
+            val yRowStride = yPlane.rowStride
+            val yPixelStride = yPlane.pixelStride
+            
+            val uRowStride = uPlane.rowStride
+            val uPixelStride = uPlane.pixelStride
+            
+            val vRowStride = vPlane.rowStride
+            val vPixelStride = vPlane.pixelStride
+            
+            val nv21 = ByteArray(width * height * 3 / 2)
+            
+            var pos = 0
+            for (row in 0 until height) {
+                for (col in 0 until width) {
+                    val yIndex = row * yRowStride + col * yPixelStride
+                    if (yIndex < yBuffer.capacity()) {
+                        nv21[pos] = yBuffer.get(yIndex)
+                    }
+                    pos++
+                }
+            }
+            
+            val uvHeight = height / 2
+            val uvWidth = width / 2
+            for (row in 0 until uvHeight) {
+                for (col in 0 until uvWidth) {
+                    val vIndex = row * vRowStride + col * vPixelStride
+                    val uIndex = row * uRowStride + col * uPixelStride
+                    
+                    if (vIndex < vBuffer.capacity()) {
+                        nv21[pos++] = vBuffer.get(vIndex)
+                    } else {
+                        nv21[pos++] = 0
+                    }
+                    
+                    if (uIndex < uBuffer.capacity()) {
+                        nv21[pos++] = uBuffer.get(uIndex)
+                    } else {
+                        nv21[pos++] = 0
+                    }
+                }
+            }
+            
+            val yuvImage = android.graphics.YuvImage(
+                nv21,
+                ImageFormat.NV21,
+                width,
+                height,
+                null
+            )
+            
+            val out = ByteArrayOutputStream()
+            yuvImage.compressToJpeg(
+                android.graphics.Rect(0, 0, width, height),
+                JPEG_QUALITY,
+                out
+            )
+            
+            val imageBytes = out.toByteArray()
+            android.graphics.BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error converting YUV to bitmap", e)
+            null
+        }
+    }
+    
+    private fun sendBitmapFrame(bitmap: Bitmap) {
+        if (!isStreaming.get() || currentSessionId == null) return
+        
+        try {
+            val outputStream = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, outputStream)
+            
+            var bytes = outputStream.toByteArray()
+            
+            if (bytes.size > MAX_FRAME_SIZE_BYTES) {
+                val scaledBitmap = Bitmap.createScaledBitmap(
+                    bitmap,
+                    bitmap.width / 2,
+                    bitmap.height / 2,
+                    true
+                )
+                outputStream.reset()
+                scaledBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, outputStream)
+                bytes = outputStream.toByteArray()
+                scaledBitmap.recycle()
+            }
+            
+            val base64Frame = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            
+            webSocketManager.sendStreamFrame(currentSessionId!!, base64Frame, currentStreamType ?: "camera")
+            lastFrameTime.set(System.currentTimeMillis())
+            
+        } catch (e: Exception) {
+            Log.e(TAG, "Error sending frame", e)
+        }
+    }
+    
+    private fun startScreenCapture(resultCode: Int, data: Intent) {
+        try {
+            screenThread = HandlerThread("ScreenCaptureThread").apply { start() }
+            screenHandler = Handler(screenThread!!.looper)
+            
+            val projectionManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+            mediaProjection = projectionManager.getMediaProjection(resultCode, data)
+            
+            if (mediaProjection == null) {
+                Log.e(TAG, "MediaProjection is null")
+                isStreaming.set(false)
+                return
+            }
+            
+            mediaProjection?.registerCallback(object : MediaProjection.Callback() {
+                override fun onStop() {
+                    Log.d(TAG, "MediaProjection stopped")
+                    stopStream()
+                }
+            }, screenHandler)
+            
+            screenImageReader = ImageReader.newInstance(
+                SCREEN_WIDTH,
+                SCREEN_HEIGHT,
+                PixelFormat.RGBA_8888,
+                2
+            )
+            
+            val surface = screenImageReader?.surface
+            if (surface == null) {
+                Log.e(TAG, "Screen ImageReader surface is null")
+                isStreaming.set(false)
+                return
+            }
+            
+            virtualDisplay = mediaProjection?.createVirtualDisplay(
+                "CareGuardScreen",
+                SCREEN_WIDTH,
+                SCREEN_HEIGHT,
+                context.resources.displayMetrics.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                surface,
+                null,
+                screenHandler
+            )
+            
+            if (virtualDisplay == null) {
+                Log.e(TAG, "VirtualDisplay is null")
+                isStreaming.set(false)
+                return
+            }
+            
+            Log.d(TAG, "VirtualDisplay created successfully")
+            
+            streamingJob = scope.launch {
+                while (isActive && isStreaming.get()) {
+                    captureAndSendScreenFrame()
+                    delay(FRAME_INTERVAL_MS)
+                }
+            }
+            
+        } catch (e: Exception) {
+            Log.e(TAG, "Error starting screen capture", e)
+            isStreaming.set(false)
+        }
+    }
+    
+    private fun captureAndSendScreenFrame() {
+        if (!isStreaming.get() || currentSessionId == null) return
+        
+        try {
+            val image = screenImageReader?.acquireLatestImage() ?: return
+            
+            try {
+                val planes = image.planes
+                if (planes.isEmpty()) {
+                    image.close()
+                    return
+                }
+                
+                val buffer = planes[0].buffer
+                val pixelStride = planes[0].pixelStride
+                val rowStride = planes[0].rowStride
+                val rowPadding = rowStride - pixelStride * SCREEN_WIDTH
+                
+                val bitmapWidth = SCREEN_WIDTH + rowPadding / pixelStride
+                
+                val bitmap = Bitmap.createBitmap(
+                    bitmapWidth,
+                    SCREEN_HEIGHT,
+                    Bitmap.Config.ARGB_8888
+                )
+                bitmap.copyPixelsFromBuffer(buffer)
+                
+                val croppedBitmap = if (bitmapWidth != SCREEN_WIDTH) {
+                    Bitmap.createBitmap(bitmap, 0, 0, SCREEN_WIDTH, SCREEN_HEIGHT)
+                } else {
+                    bitmap
+                }
+                
+                sendBitmapFrame(croppedBitmap)
+                
+                if (croppedBitmap !== bitmap) {
+                    croppedBitmap.recycle()
+                }
+                bitmap.recycle()
+                
+            } finally {
+                image.close()
+            }
+            
+        } catch (e: Exception) {
+            Log.e(TAG, "Error capturing screen frame", e)
+        }
+    }
+    
+    private fun stopCameraCapture() {
+        try {
+            cameraCaptureSession?.close()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error closing camera session", e)
+        }
+        cameraCaptureSession = null
+        
+        try {
+            cameraDevice?.close()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error closing camera device", e)
+        }
+        cameraDevice = null
+        
+        try {
+            cameraImageReader?.close()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error closing camera image reader", e)
+        }
+        cameraImageReader = null
+        
+        cameraThread?.quitSafely()
+        cameraThread = null
+        cameraHandler = null
+    }
+    
+    private fun stopScreenCapture() {
+        try {
+            virtualDisplay?.release()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error releasing virtual display", e)
+        }
+        virtualDisplay = null
+        
+        try {
+            screenImageReader?.close()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error closing screen image reader", e)
+        }
+        screenImageReader = null
+        
+        try {
+            mediaProjection?.stop()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error stopping media projection", e)
+        }
+        mediaProjection = null
+        
+        screenThread?.quitSafely()
+        screenThread = null
+        screenHandler = null
+    }
+    
+    private fun getFrontCameraId(cameraManager: CameraManager): String? {
+        for (cameraId in cameraManager.cameraIdList) {
+            val characteristics = cameraManager.getCameraCharacteristics(cameraId)
+            val facing = characteristics.get(CameraCharacteristics.LENS_FACING)
+            if (facing == CameraCharacteristics.LENS_FACING_FRONT) {
+                return cameraId
+            }
+        }
+        return null
+    }
+    
+    private fun getBackCameraId(cameraManager: CameraManager): String? {
+        for (cameraId in cameraManager.cameraIdList) {
+            val characteristics = cameraManager.getCameraCharacteristics(cameraId)
+            val facing = characteristics.get(CameraCharacteristics.LENS_FACING)
+            if (facing == CameraCharacteristics.LENS_FACING_BACK) {
+                return cameraId
+            }
+        }
+        return null
+    }
+    
+    fun release() {
+        stopStream()
+        scope.cancel()
+    }
+}
