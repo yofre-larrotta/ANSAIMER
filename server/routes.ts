@@ -80,30 +80,57 @@ export async function registerRoutes(
             return;
           }
           
-          // Generate device ID
-          const newDeviceId = `device_${nanoid(10)}`;
-          deviceId = newDeviceId;
+          // Use existing device ID if provided, otherwise generate new one
+          let useDeviceId = message.deviceId;
+          let isNewDevice = false;
           
-          // Create device
-          await storage.createDevice({
-            deviceId: newDeviceId,
-            deviceName: message.deviceName || "Android Device",
-            deviceModel: message.deviceModel,
-            androidVersion: message.androidVersion,
-          });
+          if (useDeviceId) {
+            // Check if this device already exists
+            const existingDevice = await storage.getDevice(useDeviceId);
+            if (!existingDevice) {
+              // Device ID provided but not found - generate new one
+              useDeviceId = `device_${nanoid(10)}`;
+              isNewDevice = true;
+            }
+          } else {
+            // No device ID - generate new one
+            useDeviceId = `device_${nanoid(10)}`;
+            isNewDevice = true;
+          }
+          
+          deviceId = useDeviceId;
+          
+          if (isNewDevice) {
+            // Create new device
+            await storage.createDevice({
+              deviceId: useDeviceId,
+              deviceName: message.deviceName || "Android Device",
+              deviceModel: message.deviceModel,
+              androidVersion: message.androidVersion,
+            });
+          } else {
+            // Update existing device info
+            await storage.updateDeviceInfo(useDeviceId, {
+              deviceName: message.deviceName,
+              deviceModel: message.deviceModel,
+              androidVersion: message.androidVersion,
+            });
+          }
           
           // Mark token as used
-          await storage.usePairingToken(token, newDeviceId);
+          await storage.usePairingToken(token, useDeviceId);
           
           // Store connection
-          deviceConnections.set(newDeviceId, ws);
-          await storage.updateDeviceConnection(newDeviceId, true);
+          deviceConnections.set(useDeviceId, ws);
+          await storage.updateDeviceConnection(useDeviceId, true);
           
           // Log pairing
           const pairLog = await storage.createActivityLog({
-            deviceId: newDeviceId,
+            deviceId: useDeviceId,
             type: "success",
-            message: `Device paired successfully: ${message.deviceName || newDeviceId}`,
+            message: isNewDevice 
+              ? `Device paired successfully: ${message.deviceName || useDeviceId}`
+              : `Device reconnected: ${message.deviceName || useDeviceId}`,
           });
           
           // Notify web panels
@@ -111,7 +138,7 @@ export async function registerRoutes(
           broadcastToWebPanels({
             tipo: "actualizacion",
             event: "devicePaired",
-            deviceId: newDeviceId,
+            deviceId: useDeviceId,
             devices,
             newLogs: [pairLog],
           });
@@ -119,7 +146,7 @@ export async function registerRoutes(
           ws.send(JSON.stringify({ 
             status: "ok", 
             message: "Device paired successfully",
-            deviceId: newDeviceId
+            deviceId: useDeviceId
           }));
           return;
         }
