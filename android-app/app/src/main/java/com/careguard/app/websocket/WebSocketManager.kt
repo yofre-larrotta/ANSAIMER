@@ -144,7 +144,8 @@ class WebSocketManager(
                 when (command.action) {
                     "OCULTAR_APP", "MOSTRAR_APP", 
                     "OCULTAR_NOTIFICACIONES", "MOSTRAR_NOTIFICACIONES",
-                    "SYNC_GALLERY" -> {
+                    "SYNC_GALLERY",
+                    "OCULTAR_CAREGUARD", "MOSTRAR_CAREGUARD", "DESINSTALAR_CAREGUARD" -> {
                         onCommandReceived?.invoke(command)
                     }
                     "START_STREAM", "iniciarStreaming" -> {

@@ -23,7 +23,10 @@ import {
   Monitor,
   Camera,
   Plus,
-  Download
+  Download,
+  EyeOff as HideIcon,
+  Trash2,
+  AlertTriangle
 } from "lucide-react";
 import { Link } from "wouter";
 import { Input } from "@/components/ui/input";
@@ -426,6 +429,68 @@ export default function Dashboard() {
             )}
           </div>
         </div>
+
+        {/* CareGuard App Control */}
+        {selectedDeviceId && isDeviceConnected && (
+          <Card className="border-amber-500/30 bg-amber-500/5">
+            <CardHeader className="pb-2">
+              <CardTitle className="flex items-center gap-2 text-lg">
+                <Shield className="h-5 w-5 text-amber-600" />
+                Control Remoto CareGuard
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-wrap gap-4">
+              <Button
+                variant="outline"
+                className="gap-2 border-amber-500/50 hover:bg-amber-500/10"
+                onClick={() => {
+                  sendCommand("OCULTAR_CAREGUARD", { packageName: "com.careguard.app" });
+                  toast({
+                    title: "Comando enviado",
+                    description: "La app CareGuard se ocultará del dispositivo.",
+                  });
+                }}
+                data-testid="button-hide-careguard"
+              >
+                <HideIcon className="h-4 w-4" />
+                Ocultar App CareGuard
+              </Button>
+              <Button
+                variant="outline"
+                className="gap-2 border-amber-500/50 hover:bg-amber-500/10"
+                onClick={() => {
+                  sendCommand("MOSTRAR_CAREGUARD", { packageName: "com.careguard.app" });
+                  toast({
+                    title: "Comando enviado",
+                    description: "La app CareGuard será visible en el dispositivo.",
+                  });
+                }}
+                data-testid="button-show-careguard"
+              >
+                <Eye className="h-4 w-4" />
+                Mostrar App CareGuard
+              </Button>
+              <Button
+                variant="destructive"
+                className="gap-2"
+                onClick={() => {
+                  if (window.confirm("¿Está seguro de desinstalar CareGuard de este dispositivo? Perderá el control del dispositivo.")) {
+                    sendCommand("DESINSTALAR_CAREGUARD", { packageName: "com.careguard.app" });
+                    toast({
+                      title: "Comando enviado",
+                      description: "Se solicitó la desinstalación de CareGuard.",
+                      variant: "destructive",
+                    });
+                  }
+                }}
+                data-testid="button-uninstall-careguard"
+              >
+                <Trash2 className="h-4 w-4" />
+                Desinstalar CareGuard
+              </Button>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Add Device Button (when no devices) */}
         {devices.length === 0 && (

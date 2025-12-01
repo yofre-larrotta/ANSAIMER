@@ -23,7 +23,7 @@ localPort = 36433
 externalPort = 3001
 
 [[ports]]
-localPort = 42387
+localPort = 37115
 externalPort = 3002
 
 [env]

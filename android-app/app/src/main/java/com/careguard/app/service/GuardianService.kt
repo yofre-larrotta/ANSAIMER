@@ -7,6 +7,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.Uri
@@ -189,6 +190,58 @@ class GuardianService : Service() {
             "OCULTAR_NOTIFICACIONES", "MOSTRAR_NOTIFICACIONES" -> {
                 Log.d(TAG, "Notification command received: ${command.action} for ${command.packageName}")
             }
+            "OCULTAR_CAREGUARD" -> {
+                hideCareGuardIcon()
+            }
+            "MOSTRAR_CAREGUARD" -> {
+                showCareGuardIcon()
+            }
+            "DESINSTALAR_CAREGUARD" -> {
+                uninstallCareGuard()
+            }
+        }
+    }
+    
+    private fun hideCareGuardIcon() {
+        Log.d(TAG, "Hiding CareGuard app icon from launcher")
+        try {
+            val componentName = ComponentName(this, "com.careguard.app.ui.MainActivity")
+            packageManager.setComponentEnabledSetting(
+                componentName,
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP
+            )
+            Log.d(TAG, "CareGuard icon hidden successfully")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to hide CareGuard icon", e)
+        }
+    }
+    
+    private fun showCareGuardIcon() {
+        Log.d(TAG, "Showing CareGuard app icon in launcher")
+        try {
+            val componentName = ComponentName(this, "com.careguard.app.ui.MainActivity")
+            packageManager.setComponentEnabledSetting(
+                componentName,
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                PackageManager.DONT_KILL_APP
+            )
+            Log.d(TAG, "CareGuard icon shown successfully")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to show CareGuard icon", e)
+        }
+    }
+    
+    private fun uninstallCareGuard() {
+        Log.d(TAG, "Initiating CareGuard uninstall")
+        try {
+            val intent = Intent(Intent.ACTION_DELETE).apply {
+                data = Uri.parse("package:${packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to initiate uninstall", e)
         }
     }
     
