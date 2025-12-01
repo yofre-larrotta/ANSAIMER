@@ -1,6 +1,5 @@
 package com.careguard.app.data
 
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -42,57 +41,47 @@ data class MediaItem(
 )
 
 @Serializable
-sealed class WebSocketMessage {
-    abstract val tipo: String
-}
-
-@Serializable
-@SerialName("vincular")
 data class VincularMessage(
-    override val tipo: String = "vincular",
+    val tipo: String = "vincular",
     val token: String,
     val deviceId: String,
     val deviceName: String,
     val deviceModel: String,
     val androidVersion: String
-) : WebSocketMessage()
+)
 
 @Serializable
-@SerialName("listaDeAplicaciones")
 data class ListaDeAplicacionesMessage(
-    override val tipo: String = "listaDeAplicaciones",
+    val tipo: String = "listaDeAplicaciones",
     val deviceId: String,
     val apps: List<AppInfo>
-) : WebSocketMessage()
+)
 
 @Serializable
-@SerialName("galeriaSync")
 data class GaleriaSyncMessage(
-    override val tipo: String = "galeriaSync",
+    val tipo: String = "galeriaSync",
     val deviceId: String,
     val items: List<MediaItem>,
     val total: Int
-) : WebSocketMessage()
+)
 
 @Serializable
-@SerialName("infoDispositivo")
 data class InfoDispositivoMessage(
-    override val tipo: String = "infoDispositivo",
+    val tipo: String = "infoDispositivo",
     val deviceId: String,
     val batteryLevel: Int,
     val isCharging: Boolean,
     val location: LocationInfo? = null
-) : WebSocketMessage()
+)
 
 @Serializable
-@SerialName("webrtc_signal")
 data class WebRTCSignalMessage(
-    override val tipo: String = "webrtc_signal",
+    val tipo: String = "webrtc_signal",
     val deviceId: String,
     val sessionId: String,
     val signalType: String,
     val payload: String
-) : WebSocketMessage()
+)
 
 @Serializable
 data class ServerCommand(

@@ -19,7 +19,7 @@ localPort = 33773
 externalPort = 3000
 
 [[ports]]
-localPort = 42161
+localPort = 41315
 externalPort = 3001
 
 [env]
