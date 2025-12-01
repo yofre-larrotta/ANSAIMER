@@ -631,5 +631,101 @@ export async function registerRoutes(
     }
   });
 
+  // Get app download info and QR code
+  app.get("/api/app/download-info", async (req, res) => {
+    try {
+      const protocol = req.headers['x-forwarded-proto'] || req.protocol;
+      const host = req.headers.host;
+      const downloadUrl = `${protocol}://${host}/api/app/download`;
+      
+      // Check if APK exists
+      const fs = await import('fs');
+      const path = await import('path');
+      const apkPath = path.join(process.cwd(), 'public', 'downloads', 'careguard.apk');
+      const apkExists = fs.existsSync(apkPath);
+      
+      let fileSize = 0;
+      if (apkExists) {
+        const stats = fs.statSync(apkPath);
+        fileSize = stats.size;
+      }
+      
+      // Generate QR code for download
+      const qrCode = await QRCode.toDataURL(downloadUrl, {
+        width: 300,
+        margin: 2,
+        color: {
+          dark: '#000000',
+          light: '#ffffff',
+        },
+      });
+      
+      res.json({
+        downloadUrl,
+        qrCode,
+        apkExists,
+        fileSize,
+        fileName: 'careguard.apk',
+        version: '1.0.0'
+      });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to get download info" });
+    }
+  });
+
+  // Download APK file
+  app.get("/api/app/download", async (req, res) => {
+    try {
+      const fs = await import('fs');
+      const path = await import('path');
+      const apkPath = path.join(process.cwd(), 'public', 'downloads', 'careguard.apk');
+      
+      if (!fs.existsSync(apkPath)) {
+        return res.status(404).json({ 
+          message: "APK file not found. Please upload careguard.apk to public/downloads/" 
+        });
+      }
+      
+      res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+      res.setHeader('Content-Disposition', 'attachment; filename=careguard.apk');
+      
+      const fileStream = fs.createReadStream(apkPath);
+      fileStream.pipe(res);
+    } catch (error) {
+      res.status(500).json({ message: "Failed to download APK" });
+    }
+  });
+
+  // Upload APK file (for admin use)
+  app.post("/api/app/upload", async (req, res) => {
+    try {
+      const fs = await import('fs');
+      const path = await import('path');
+      const downloadsDir = path.join(process.cwd(), 'public', 'downloads');
+      
+      // Ensure directory exists
+      if (!fs.existsSync(downloadsDir)) {
+        fs.mkdirSync(downloadsDir, { recursive: true });
+      }
+      
+      const apkPath = path.join(downloadsDir, 'careguard.apk');
+      
+      // Collect the raw body data
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        const buffer = Buffer.concat(chunks);
+        fs.writeFileSync(apkPath, buffer);
+        
+        res.json({ 
+          message: "APK uploaded successfully",
+          size: buffer.length
+        });
+      });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to upload APK" });
+    }
+  });
+
   return httpServer;
 }

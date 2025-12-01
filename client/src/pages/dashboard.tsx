@@ -22,7 +22,8 @@ import {
   Mic,
   Monitor,
   Camera,
-  Plus
+  Plus,
+  Download
 } from "lucide-react";
 import { Link } from "wouter";
 import { Input } from "@/components/ui/input";
@@ -173,6 +174,11 @@ export default function Dashboard() {
           <Button variant="secondary" className="w-full justify-start gap-3 font-medium" data-testid="nav-dashboard">
             <Activity className="h-4 w-4" /> Dashboard
           </Button>
+          <Link href="/download">
+            <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-primary" data-testid="nav-download">
+              <Download className="h-4 w-4" /> Download App
+            </Button>
+          </Link>
           <Link href="/pairing">
             <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-primary" data-testid="nav-pairing">
               <QrCode className="h-4 w-4" /> Add Device
@@ -359,15 +365,23 @@ export default function Dashboard() {
               <div>
                 <h3 className="font-semibold text-lg">Add Your First Device</h3>
                 <p className="text-muted-foreground text-sm mt-1 max-w-md">
-                  Connect an Android device to start monitoring. Generate a QR code that the device can scan to pair.
+                  Connect an Android device to start monitoring. First download the app, then generate a QR code to pair.
                 </p>
               </div>
-              <Link href="/pairing">
-                <Button className="gap-2" data-testid="button-add-first-device">
-                  <QrCode className="h-4 w-4" />
-                  Generate Pairing Code
-                </Button>
-              </Link>
+              <div className="flex gap-3">
+                <Link href="/download">
+                  <Button variant="outline" className="gap-2" data-testid="button-download-app">
+                    <Download className="h-4 w-4" />
+                    Download App
+                  </Button>
+                </Link>
+                <Link href="/pairing">
+                  <Button className="gap-2" data-testid="button-add-first-device">
+                    <QrCode className="h-4 w-4" />
+                    Generate Pairing Code
+                  </Button>
+                </Link>
+              </div>
             </CardContent>
           </Card>
         )}

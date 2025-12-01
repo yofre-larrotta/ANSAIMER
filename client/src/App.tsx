@@ -7,6 +7,7 @@ import Dashboard from "@/pages/dashboard";
 import PairingPage from "@/pages/pairing";
 import GalleryPage from "@/pages/gallery";
 import StreamPage from "@/pages/stream";
+import DownloadPage from "@/pages/download";
 import NotFound from "@/pages/not-found";
 
 function Router() {
@@ -16,6 +17,7 @@ function Router() {
       <Route path="/pairing" component={PairingPage} />
       <Route path="/gallery/:deviceId" component={GalleryPage} />
       <Route path="/stream/:deviceId" component={StreamPage} />
+      <Route path="/download" component={DownloadPage} />
       <Route component={NotFound} />
     </Switch>
   );
