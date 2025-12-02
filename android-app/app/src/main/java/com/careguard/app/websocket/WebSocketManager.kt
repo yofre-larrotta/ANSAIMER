@@ -24,7 +24,9 @@ class WebSocketManager(
 ) {
     companion object {
         private const val TAG = "WebSocketManager"
-        private const val RECONNECT_DELAY_MS = 5000L
+        private const val INITIAL_RECONNECT_DELAY_MS = 1000L
+        private const val MAX_RECONNECT_DELAY_MS = 60000L
+        private const val RECONNECT_BACKOFF_MULTIPLIER = 2.0
         private const val PING_INTERVAL_MS = 30000L
     }
     
@@ -36,11 +38,14 @@ class WebSocketManager(
     private val client = OkHttpClient.Builder()
         .pingInterval(PING_INTERVAL_MS, TimeUnit.MILLISECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
         .build()
     
     private var webSocket: WebSocket? = null
     private var reconnectJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private var currentReconnectDelay = INITIAL_RECONNECT_DELAY_MS
+    private var reconnectAttempts = 0
     
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     val connectionState: StateFlow<ConnectionState> = _connectionState
@@ -73,8 +78,11 @@ class WebSocketManager(
         
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                Log.d(TAG, "WebSocket connected")
+                Log.d(TAG, "WebSocket connected after $reconnectAttempts attempts")
                 _connectionState.value = ConnectionState.CONNECTED
+                
+                currentReconnectDelay = INITIAL_RECONNECT_DELAY_MS
+                reconnectAttempts = 0
                 
                 val deviceId = preferencesManager.deviceId
                 val token = preferencesManager.pairingToken
@@ -82,6 +90,8 @@ class WebSocketManager(
                 if (deviceId != null && token != null) {
                     sendPairingMessage(token)
                 }
+                
+                sendReconnectionConfirmation()
             }
             
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -149,6 +159,10 @@ class WebSocketManager(
                     "OCULTAR_CAREGUARD", "MOSTRAR_CAREGUARD", "DESINSTALAR_CAREGUARD" -> {
                         onCommandReceived?.invoke(command)
                     }
+                    "FORCE_RECONNECT" -> {
+                        Log.d(TAG, "Force reconnect command received from server")
+                        forceReconnect()
+                    }
                     "START_STREAM", "iniciarStreaming" -> {
                         command.sessionId?.let { sessionId ->
                             command.streamType?.let { streamType ->
@@ -185,15 +199,51 @@ class WebSocketManager(
         if (_connectionState.value == ConnectionState.RECONNECTING) return
         
         _connectionState.value = ConnectionState.RECONNECTING
+        reconnectAttempts++
         
         reconnectJob?.cancel()
         reconnectJob = scope.launch {
-            delay(RECONNECT_DELAY_MS)
+            Log.d(TAG, "Scheduling reconnect attempt #$reconnectAttempts in ${currentReconnectDelay}ms")
+            delay(currentReconnectDelay)
+            
+            currentReconnectDelay = (currentReconnectDelay * RECONNECT_BACKOFF_MULTIPLIER)
+                .toLong()
+                .coerceAtMost(MAX_RECONNECT_DELAY_MS)
+            
             val serverUrl = preferencesManager.serverUrl
             if (serverUrl != null) {
+                _connectionState.value = ConnectionState.DISCONNECTED
                 connect(serverUrl)
             }
         }
+    }
+    
+    fun forceReconnect() {
+        Log.d(TAG, "Force reconnect requested")
+        reconnectJob?.cancel()
+        webSocket?.close(1000, "Force reconnect")
+        webSocket = null
+        currentReconnectDelay = INITIAL_RECONNECT_DELAY_MS
+        reconnectAttempts = 0
+        _connectionState.value = ConnectionState.DISCONNECTED
+        
+        val serverUrl = preferencesManager.serverUrl
+        if (serverUrl != null) {
+            connect(serverUrl)
+        }
+    }
+    
+    private fun sendReconnectionConfirmation() {
+        val deviceId = preferencesManager.deviceId ?: return
+        
+        val message = buildString {
+            append("{")
+            append("\"tipo\":\"reconexionConfirmada\",")
+            append("\"deviceId\":\"$deviceId\"")
+            append("}")
+        }
+        
+        send(message)
     }
     
     fun disconnect() {

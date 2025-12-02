@@ -176,6 +176,15 @@ export function useWebSocket(selectedDeviceId: string | null) {
     }
   }, []);
 
+  const sendReconnect = useCallback((targetDeviceId: string) => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({
+        tipo: "reconectar",
+        targetDeviceId,
+      }));
+    }
+  }, []);
+
   useEffect(() => {
     connect();
     
@@ -213,6 +222,7 @@ export function useWebSocket(selectedDeviceId: string | null) {
     startStreaming,
     stopStreaming,
     switchCamera,
+    sendReconnect,
     wsRef,
     socketVersion: state.socketVersion,
   };

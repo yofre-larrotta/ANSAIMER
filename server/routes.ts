@@ -515,6 +515,91 @@ export async function registerRoutes(
           }
         }
 
+        // Reconnect command - request device to reconnect
+        if (message.tipo === "reconectar") {
+          const { targetDeviceId } = message;
+          
+          if (!targetDeviceId) {
+            ws.send(JSON.stringify({ status: "error", message: "Missing targetDeviceId" }));
+            return;
+          }
+          
+          const deviceWs = deviceConnections.get(targetDeviceId);
+          
+          if (deviceWs && deviceWs.readyState === WebSocket.OPEN) {
+            // Device is connected - send force reconnect command
+            deviceWs.send(JSON.stringify({
+              action: "FORCE_RECONNECT",
+              tipo: "comando"
+            }));
+            
+            ws.send(JSON.stringify({ 
+              status: "ok", 
+              message: "Reconnection command sent",
+              deviceId: targetDeviceId,
+              connected: true
+            }));
+            
+            const reconnectLog = await storage.createActivityLog({
+              deviceId: targetDeviceId,
+              type: "info",
+              message: "Force reconnection command sent to device",
+            });
+            
+            broadcastToWebPanels({
+              tipo: "actualizacion",
+              event: "reconnectStatus",
+              deviceId: targetDeviceId,
+              status: "sent",
+              newLogs: [reconnectLog],
+            });
+          } else {
+            // Device is offline - log the reconnect request
+            // The device will reconnect automatically when it comes back online
+            const reconnectLog = await storage.createActivityLog({
+              deviceId: targetDeviceId,
+              type: "warning",
+              message: "Reconnection requested - waiting for device to come online",
+            });
+            
+            broadcastToWebPanels({
+              tipo: "actualizacion",
+              event: "reconnectStatus",
+              deviceId: targetDeviceId,
+              status: "waiting",
+              newLogs: [reconnectLog],
+            });
+            
+            ws.send(JSON.stringify({ 
+              status: "pending", 
+              message: "Device is offline - will reconnect when available",
+              deviceId: targetDeviceId,
+              connected: false
+            }));
+          }
+        }
+
+        // Device acknowledges reconnection
+        if (message.tipo === "reconexionConfirmada") {
+          const currentDeviceId = message.deviceId || deviceId;
+          if (!currentDeviceId) return;
+          
+          const reconnectLog = await storage.createActivityLog({
+            deviceId: currentDeviceId,
+            type: "success",
+            message: "Device reconnected successfully",
+          });
+          
+          const devices = await storage.getDevices();
+          broadcastToWebPanels({
+            tipo: "actualizacion",
+            event: "deviceReconnected",
+            deviceId: currentDeviceId,
+            devices,
+            newLogs: [reconnectLog],
+          });
+        }
+
       } catch (error) {
         log(`WebSocket error: ${error}`, "websocket");
         ws.send(JSON.stringify({ status: "error", message: "Invalid message format" }));

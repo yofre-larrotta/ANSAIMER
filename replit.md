@@ -14,6 +14,15 @@ CareGuard is a comprehensive parental control system designed to monitor and man
 - **QR Code Pairing** - Connect devices by scanning a QR code or opening a link
 - **Real-time Status** - View device connection status, battery level, and location
 - **App Control** - Hide/show apps and control notifications
+- **Device Reconnection** - Request device to reconnect from admin panel
+- **Device Deletion** - Remove disconnected devices with cascading data cleanup
+- **Health Indicators** - Battery level with color-coded icons, last seen time
+
+### Connection Reliability
+- **Exponential Backoff** - Android app uses exponential backoff for reconnections (1s to 60s max)
+- **Auto-Reconnection** - Devices automatically reconnect when connection is lost
+- **Reconnection Confirmation** - Device sends confirmation when successfully reconnected
+- **Force Reconnect** - Admin can force connected devices to reconnect; offline devices will auto-reconnect when internet is available
 
 ### Real-time Monitoring
 - **Screen Viewing** - See the device screen in real-time
@@ -89,6 +98,8 @@ From Web Panel:
 - `comando` - Send command to device
 - `iniciarStreaming` - Start streaming session
 - `detenerStreaming` - Stop streaming session
+- `reconectar` - Request device reconnection
+- `cambiarCamara` - Switch between front/back camera
 
 Commands to Android:
 - `OCULTAR_APP` - Hide app from launcher

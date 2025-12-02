@@ -26,7 +26,12 @@ import {
   Download,
   EyeOff as HideIcon,
   Trash2,
-  AlertTriangle
+  AlertTriangle,
+  Battery,
+  BatteryLow,
+  BatteryCharging,
+  MapPin,
+  Clock
 } from "lucide-react";
 import { Link } from "wouter";
 import { Input } from "@/components/ui/input";
@@ -53,8 +58,12 @@ export default function Dashboard() {
     devices: wsDevices, 
     apps: wsApps,
     logs: wsLogs, 
-    sendCommand 
+    sendCommand,
+    sendReconnect
   } = useWebSocket(selectedDeviceId);
+
+  // Track reconnection attempts
+  const [reconnectingDevices, setReconnectingDevices] = useState<Set<string>>(new Set());
 
   // Fetch devices (always poll as backup for initial load)
   const { data: fetchedDevices = [] } = useQuery<Device[]>({
@@ -149,6 +158,33 @@ export default function Dashboard() {
     }
   };
 
+  const handleReconnect = (deviceId: string) => {
+    const device = devices.find(d => d.deviceId === deviceId);
+    setReconnectingDevices(prev => new Set(prev).add(deviceId));
+    sendReconnect(deviceId);
+    
+    if (device?.isConnected) {
+      toast({
+        title: "Reconexión enviada",
+        description: "Se envió el comando de reconexión al dispositivo.",
+      });
+    } else {
+      toast({
+        title: "Dispositivo desconectado",
+        description: "El dispositivo se reconectará automáticamente cuando tenga conexión a internet.",
+        variant: "default",
+      });
+    }
+    
+    setTimeout(() => {
+      setReconnectingDevices(prev => {
+        const next = new Set(prev);
+        next.delete(deviceId);
+        return next;
+      });
+    }, 5000);
+  };
+
   const toggleAppVisibility = (app: App) => {
     const newHiddenState = !app.isHidden;
     
@@ -189,6 +225,29 @@ export default function Dashboard() {
   }, [devices, selectedDeviceId]);
 
   const isDeviceConnected = currentDevice?.isConnected || false;
+
+  const formatLastSeen = (lastSeen: string | Date | null) => {
+    if (!lastSeen) return "Nunca";
+    const date = new Date(lastSeen);
+    const now = new Date();
+    const diffMs = now.getTime() - date.getTime();
+    const diffMins = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMs / 3600000);
+    const diffDays = Math.floor(diffMs / 86400000);
+    
+    if (diffMins < 1) return "Ahora";
+    if (diffMins < 60) return `Hace ${diffMins} min`;
+    if (diffHours < 24) return `Hace ${diffHours}h`;
+    if (diffDays < 7) return `Hace ${diffDays} días`;
+    return date.toLocaleDateString();
+  };
+
+  const getBatteryIcon = (level: number | null) => {
+    if (level === null || level === undefined) return <Battery className="h-3 w-3 text-muted-foreground" />;
+    if (level <= 20) return <BatteryLow className="h-3 w-3 text-red-500" />;
+    if (level <= 50) return <Battery className="h-3 w-3 text-amber-500" />;
+    return <Battery className="h-3 w-3 text-green-500" />;
+  };
 
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col md:flex-row">
@@ -263,21 +322,48 @@ export default function Dashboard() {
                       )} />
                       <span className="font-medium text-sm truncate">{device.deviceName}</span>
                     </div>
+                    <div className="flex items-center gap-3 mt-1 text-[10px] text-muted-foreground">
+                      <span className="flex items-center gap-1">
+                        {getBatteryIcon(device.batteryLevel)}
+                        {device.batteryLevel !== null ? `${device.batteryLevel}%` : '--'}
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <Clock className="h-3 w-3" />
+                        {formatLastSeen(device.lastSeen)}
+                      </span>
+                    </div>
                   </button>
                   {!device.isConnected && (
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDeleteDevice(device.deviceId, device.deviceName);
-                      }}
-                      disabled={deleteDeviceMutation.isPending}
-                      data-testid={`delete-device-${device.deviceId}`}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 text-primary hover:text-primary hover:bg-primary/10"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleReconnect(device.deviceId);
+                        }}
+                        disabled={reconnectingDevices.has(device.deviceId)}
+                        data-testid={`reconnect-device-${device.deviceId}`}
+                        title="Reconectar dispositivo"
+                      >
+                        <RefreshCw className={cn("h-4 w-4", reconnectingDevices.has(device.deviceId) && "animate-spin")} />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDeleteDevice(device.deviceId, device.deviceName);
+                        }}
+                        disabled={deleteDeviceMutation.isPending}
+                        data-testid={`delete-device-${device.deviceId}`}
+                        title="Eliminar dispositivo"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
                   )}
                 </div>
               ))}
