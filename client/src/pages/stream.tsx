@@ -53,9 +53,16 @@ export default function StreamPage() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const connectionStatusRef = useRef<'connecting' | 'connected' | 'disconnected'>('disconnected');
+  const connectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { toast } = useToast();
   
-  const { isConnected: wsConnected, startStreaming, stopStreaming, switchCamera, wsRef } = useWebSocket(deviceId);
+  // Keep ref in sync with state
+  useEffect(() => {
+    connectionStatusRef.current = connectionStatus;
+  }, [connectionStatus]);
+  
+  const { isConnected: wsConnected, startStreaming, stopStreaming, switchCamera, wsRef, socketVersion } = useWebSocket(deviceId);
 
   const { data: devices = [] } = useQuery<Device[]>({
     queryKey: ["devices"],
@@ -65,15 +72,24 @@ export default function StreamPage() {
   const currentDevice = devices.find(d => d.deviceId === deviceId);
   const isDeviceOnline = currentDevice?.isConnected || false;
 
+  // Store currentSessionId in a ref so the message handler always has the latest value
+  const currentSessionIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!wsRef.current) return;
+    currentSessionIdRef.current = currentSessionId;
+  }, [currentSessionId]);
 
+  useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       try {
         const message = JSON.parse(event.data);
         
         if (message.tipo === "actualizacion") {
           if (message.event === "streamStarted" && message.deviceId === deviceId) {
+            // Clear connection timeout since we got a response
+            if (connectTimeoutRef.current) {
+              clearTimeout(connectTimeoutRef.current);
+              connectTimeoutRef.current = null;
+            }
             setCurrentSessionId(message.sessionId);
             setIsStreaming(true);
             setConnectionStatus('connected');
@@ -103,28 +119,57 @@ export default function StreamPage() {
           }
         }
         
-        if (message.tipo === "streamFrame" && message.sessionId === currentSessionId) {
-          setFrameData(message.frameData);
-          setLastFrameTime(Date.now());
+        if (message.tipo === "streamFrame") {
+          // Use ref to always get latest sessionId
+          if (message.sessionId === currentSessionIdRef.current) {
+            setFrameData(message.frameData);
+            setLastFrameTime(Date.now());
+          }
         }
       } catch (error) {
         console.error("Error parsing stream message:", error);
       }
     };
 
-    wsRef.current.addEventListener("message", handleMessage);
+    const ws = wsRef.current;
+    if (ws) {
+      ws.addEventListener("message", handleMessage);
+    }
+    
     return () => {
-      wsRef.current?.removeEventListener("message", handleMessage);
+      if (ws) {
+        ws.removeEventListener("message", handleMessage);
+      }
     };
-  }, [wsRef, deviceId, currentSessionId, toast]);
+  }, [socketVersion, deviceId, toast]);
+
+  // Reset streaming state when WebSocket disconnects
+  useEffect(() => {
+    if (!wsConnected && isStreaming) {
+      setIsStreaming(false);
+      setConnectionStatus('disconnected');
+      setCurrentSessionId(null);
+      setFrameData(null);
+      // Keep activeStream so user can easily retry
+    }
+  }, [wsConnected]);
 
   useEffect(() => {
-    if (initialType && isDeviceOnline && !isStreaming) {
+    if (initialType && isDeviceOnline && wsConnected && !isStreaming) {
       handleStartStream(initialType);
     }
-  }, [initialType, isDeviceOnline]);
+  }, [initialType, isDeviceOnline, wsConnected]);
 
   const handleStartStream = async (type: StreamType, facing?: 'front' | 'back') => {
+    if (!wsConnected) {
+      toast({
+        title: "Not Connected",
+        description: "Waiting for server connection. Please try again in a moment.",
+        variant: "destructive",
+      });
+      return;
+    }
+    
     if (!isDeviceOnline) {
       toast({
         title: "Device Offline",
@@ -136,6 +181,16 @@ export default function StreamPage() {
 
     if (!deviceId) return;
 
+    // Clear any existing connection timeout
+    if (connectTimeoutRef.current) {
+      clearTimeout(connectTimeoutRef.current);
+      connectTimeoutRef.current = null;
+    }
+
+    // Reset state before starting new stream
+    setFrameData(null);
+    setCurrentSessionId(null);
+    
     const selectedFacing = facing || cameraFacing;
     setActiveStream(type);
     setConnectionStatus('connecting');
@@ -150,12 +205,19 @@ export default function StreamPage() {
 
     startStreaming(deviceId, type, type === 'camera' ? selectedFacing : undefined);
 
-    setTimeout(() => {
-      if (connectionStatus === 'connecting') {
-        setIsStreaming(true);
-        setConnectionStatus('connected');
+    // Timeout to show error if no response received
+    connectTimeoutRef.current = setTimeout(() => {
+      if (connectionStatusRef.current === 'connecting') {
+        setConnectionStatus('disconnected');
+        setActiveStream(null);
+        setIsStreaming(false);
+        toast({
+          title: "Connection Failed",
+          description: "No response from device. Please make sure the device is connected and try again.",
+          variant: "destructive",
+        });
       }
-    }, 3000);
+    }, 10000);
   };
 
   const handleSwitchCamera = () => {
@@ -171,6 +233,12 @@ export default function StreamPage() {
   };
 
   const handleStopStream = () => {
+    // Clear connection timeout
+    if (connectTimeoutRef.current) {
+      clearTimeout(connectTimeoutRef.current);
+      connectTimeoutRef.current = null;
+    }
+    
     if (currentSessionId && deviceId) {
       stopStreaming(currentSessionId, deviceId);
     }
@@ -186,6 +254,15 @@ export default function StreamPage() {
       description: "The streaming session has been closed.",
     });
   };
+  
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      if (connectTimeoutRef.current) {
+        clearTimeout(connectTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const toggleMute = () => {
     setIsMuted(!isMuted);

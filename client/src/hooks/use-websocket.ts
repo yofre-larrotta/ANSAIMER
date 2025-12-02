@@ -10,6 +10,7 @@ interface WebSocketState {
   devices: Device[];
   appsByDevice: DeviceApps;
   allLogs: ActivityLog[];
+  socketVersion: number;
 }
 
 interface WebSocketMessage {
@@ -28,12 +29,13 @@ interface WebSocketMessage {
 
 export function useWebSocket(selectedDeviceId: string | null) {
   const wsRef = useRef<WebSocket | null>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const reconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [state, setState] = useState<WebSocketState>({
     isConnected: false,
     devices: [],
     appsByDevice: {},
     allLogs: [],
+    socketVersion: 0,
   });
 
   const connect = useCallback(() => {
@@ -44,10 +46,20 @@ export function useWebSocket(selectedDeviceId: string | null) {
     
     const ws = new WebSocket(wsUrl);
     wsRef.current = ws;
+    
+    // Increment socket version immediately when creating new WebSocket
+    // This ensures effects resubscribe even if connection fails before onopen
+    setState(prev => ({ 
+      ...prev, 
+      socketVersion: prev.socketVersion + 1 
+    }));
 
     ws.onopen = () => {
       console.log("WebSocket connected");
-      setState(prev => ({ ...prev, isConnected: true }));
+      setState(prev => ({ 
+        ...prev, 
+        isConnected: true
+      }));
       
       // Register as web panel
       ws.send(JSON.stringify({ tipo: "webPanel" }));
@@ -202,5 +214,6 @@ export function useWebSocket(selectedDeviceId: string | null) {
     stopStreaming,
     switchCamera,
     wsRef,
+    socketVersion: state.socketVersion,
   };
 }
