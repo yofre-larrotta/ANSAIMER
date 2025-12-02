@@ -19,7 +19,9 @@ import {
   Signal,
   SignalHigh,
   AlertCircle,
-  Loader2
+  Loader2,
+  SwitchCamera,
+  User
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -47,12 +49,13 @@ export default function StreamPage() {
   const [currentSessionId, setCurrentSessionId] = useState<string | null>(null);
   const [frameData, setFrameData] = useState<string | null>(null);
   const [lastFrameTime, setLastFrameTime] = useState<number>(0);
+  const [cameraFacing, setCameraFacing] = useState<'front' | 'back'>('back');
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const { toast } = useToast();
   
-  const { isConnected: wsConnected, startStreaming, stopStreaming, wsRef } = useWebSocket(deviceId);
+  const { isConnected: wsConnected, startStreaming, stopStreaming, switchCamera, wsRef } = useWebSocket(deviceId);
 
   const { data: devices = [] } = useQuery<Device[]>({
     queryKey: ["devices"],
@@ -74,6 +77,9 @@ export default function StreamPage() {
             setCurrentSessionId(message.sessionId);
             setIsStreaming(true);
             setConnectionStatus('connected');
+            if (message.cameraFacing) {
+              setCameraFacing(message.cameraFacing as 'front' | 'back');
+            }
             toast({
               title: "Stream Started",
               description: `${message.streamType} stream is now active.`,
@@ -86,6 +92,14 @@ export default function StreamPage() {
             setConnectionStatus('disconnected');
             setCurrentSessionId(null);
             setFrameData(null);
+          }
+          
+          if (message.event === "cameraSwitched" && message.deviceId === deviceId && message.cameraFacing) {
+            setCameraFacing(message.cameraFacing as 'front' | 'back');
+            toast({
+              title: "Camera Switched",
+              description: `Now using ${message.cameraFacing} camera.`,
+            });
           }
         }
         
@@ -110,7 +124,7 @@ export default function StreamPage() {
     }
   }, [initialType, isDeviceOnline]);
 
-  const handleStartStream = async (type: StreamType) => {
+  const handleStartStream = async (type: StreamType, facing?: 'front' | 'back') => {
     if (!isDeviceOnline) {
       toast({
         title: "Device Offline",
@@ -122,15 +136,19 @@ export default function StreamPage() {
 
     if (!deviceId) return;
 
+    const selectedFacing = facing || cameraFacing;
     setActiveStream(type);
     setConnectionStatus('connecting');
+    if (type === 'camera') {
+      setCameraFacing(selectedFacing);
+    }
     
     toast({
       title: "Connecting...",
       description: `Starting ${type} stream from device.`,
     });
 
-    startStreaming(deviceId, type);
+    startStreaming(deviceId, type, type === 'camera' ? selectedFacing : undefined);
 
     setTimeout(() => {
       if (connectionStatus === 'connecting') {
@@ -138,6 +156,18 @@ export default function StreamPage() {
         setConnectionStatus('connected');
       }
     }, 3000);
+  };
+
+  const handleSwitchCamera = () => {
+    if (!deviceId || activeStream !== 'camera') return;
+    
+    const newFacing = cameraFacing === 'back' ? 'front' : 'back';
+    switchCamera(deviceId, newFacing);
+    
+    toast({
+      title: "Switching Camera",
+      description: `Requesting ${newFacing} camera...`,
+    });
   };
 
   const handleStopStream = () => {
@@ -286,6 +316,19 @@ export default function StreamPage() {
                           End Stream
                         </Button>
                         
+                        {activeStream === 'camera' && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            className="gap-2"
+                            onClick={handleSwitchCamera}
+                            data-testid="button-switch-camera"
+                          >
+                            <SwitchCamera className="h-4 w-4" />
+                            {cameraFacing === 'back' ? 'Front Camera' : 'Back Camera'}
+                          </Button>
+                        )}
+                        
                         {activeStream === 'microphone' && (
                           <div className="flex items-center gap-2">
                             <Button
@@ -308,14 +351,21 @@ export default function StreamPage() {
                         )}
                       </div>
                       
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="text-white hover:bg-white/20"
-                        data-testid="button-fullscreen"
-                      >
-                        <Maximize className="h-5 w-5" />
-                      </Button>
+                      <div className="flex items-center gap-2">
+                        {activeStream === 'camera' && (
+                          <Badge variant="secondary" className="text-xs">
+                            {cameraFacing === 'back' ? 'Back' : 'Front'} Camera
+                          </Badge>
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="text-white hover:bg-white/20"
+                          data-testid="button-fullscreen"
+                        >
+                          <Maximize className="h-5 w-5" />
+                        </Button>
+                      </div>
                     </div>
                   </div>
                 </>

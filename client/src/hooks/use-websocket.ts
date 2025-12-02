@@ -133,12 +133,13 @@ export function useWebSocket(selectedDeviceId: string | null) {
     }
   }, []);
 
-  const startStreaming = useCallback((targetDeviceId: string, streamType: 'screen' | 'camera' | 'microphone') => {
+  const startStreaming = useCallback((targetDeviceId: string, streamType: 'screen' | 'camera' | 'microphone', cameraFacing?: 'front' | 'back') => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({
         tipo: "iniciarStreaming",
         targetDeviceId,
         streamType,
+        cameraFacing: cameraFacing || "back",
       }));
     }
   }, []);
@@ -149,6 +150,16 @@ export function useWebSocket(selectedDeviceId: string | null) {
         tipo: "detenerStreaming",
         sessionId,
         targetDeviceId,
+      }));
+    }
+  }, []);
+
+  const switchCamera = useCallback((targetDeviceId: string, cameraFacing: 'front' | 'back') => {
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({
+        tipo: "cambiarCamara",
+        targetDeviceId,
+        cameraFacing,
       }));
     }
   }, []);
@@ -189,6 +200,7 @@ export function useWebSocket(selectedDeviceId: string | null) {
     sendCommand,
     startStreaming,
     stopStreaming,
+    switchCamera,
     wsRef,
   };
 }

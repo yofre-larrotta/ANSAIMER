@@ -11,6 +11,30 @@ import { nanoid } from "nanoid";
 const deviceConnections = new Map<string, WebSocket>(); // Android devices
 const webPanelConnections = new Set<WebSocket>(); // Web panel clients
 
+// Ping interval for keeping connections alive
+const PING_INTERVAL = 25000; // 25 seconds
+const pingIntervals = new Map<WebSocket, ReturnType<typeof setInterval>>();
+
+function setupPingPong(ws: WebSocket) {
+  const interval = setInterval(() => {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.ping();
+    } else {
+      clearInterval(interval);
+      pingIntervals.delete(ws);
+    }
+  }, PING_INTERVAL);
+  pingIntervals.set(ws, interval);
+}
+
+function cleanupPingPong(ws: WebSocket) {
+  const interval = pingIntervals.get(ws);
+  if (interval) {
+    clearInterval(interval);
+    pingIntervals.delete(ws);
+  }
+}
+
 // Broadcast to all web panels
 function broadcastToWebPanels(message: object) {
   const payload = JSON.stringify(message);
@@ -43,6 +67,13 @@ export async function registerRoutes(
     let isWebPanel = false;
 
     log("New WebSocket connection attempt", "websocket");
+    
+    // Setup ping/pong for connection keep-alive
+    setupPingPong(ws);
+    
+    ws.on("pong", () => {
+      // Connection is alive
+    });
 
     ws.on("message", async (data: Buffer) => {
       try {
@@ -351,7 +382,7 @@ export async function registerRoutes(
           if (deviceWs && deviceWs.readyState === WebSocket.OPEN) {
             deviceWs.send(JSON.stringify({
               action,
-              paquete: packageName,
+              packageName: packageName,
             }));
             
             const commandLog = await storage.createActivityLog({
@@ -382,7 +413,7 @@ export async function registerRoutes(
 
         // Start streaming session
         if (message.tipo === "iniciarStreaming") {
-          const { targetDeviceId, streamType } = message; // streamType: 'screen', 'camera', 'microphone'
+          const { targetDeviceId, streamType, cameraFacing } = message; // streamType: 'screen', 'camera', 'microphone'
           
           const sessionId = `stream_${nanoid(12)}`;
           await storage.createStreamSession({
@@ -396,6 +427,7 @@ export async function registerRoutes(
             action: "START_STREAM",
             sessionId,
             streamType,
+            cameraFacing: cameraFacing || "back",
           });
           
           if (sent) {
@@ -403,7 +435,7 @@ export async function registerRoutes(
             const streamLog = await storage.createActivityLog({
               deviceId: targetDeviceId,
               type: "info",
-              message: `Started ${streamType} streaming session`,
+              message: `Started ${streamType} streaming session${streamType === 'camera' ? ` (${cameraFacing || 'back'} camera)` : ''}`,
             });
             
             broadcastToWebPanels({
@@ -411,6 +443,7 @@ export async function registerRoutes(
               event: "streamStarted",
               sessionId,
               streamType,
+              cameraFacing: cameraFacing || "back",
               deviceId: targetDeviceId,
               newLogs: [streamLog],
             });
@@ -444,8 +477,42 @@ export async function registerRoutes(
             tipo: "actualizacion",
             event: "streamEnded",
             sessionId,
+            deviceId: targetDeviceId,
             newLogs: [stopLog],
           });
+        }
+
+        // Switch camera (front/back)
+        if (message.tipo === "cambiarCamara") {
+          const { targetDeviceId, cameraFacing } = message;
+          
+          if (!targetDeviceId || !cameraFacing) {
+            ws.send(JSON.stringify({ status: "error", message: "Missing targetDeviceId or cameraFacing" }));
+            return;
+          }
+          
+          const sent = sendToDevice(targetDeviceId, {
+            action: "SWITCH_CAMERA",
+            cameraFacing: cameraFacing,
+          });
+          
+          if (sent) {
+            const switchLog = await storage.createActivityLog({
+              deviceId: targetDeviceId,
+              type: "info",
+              message: `Camera switched to ${cameraFacing}`,
+            });
+            
+            broadcastToWebPanels({
+              tipo: "actualizacion",
+              event: "cameraSwitched",
+              deviceId: targetDeviceId,
+              cameraFacing: cameraFacing,
+              newLogs: [switchLog],
+            });
+          } else {
+            ws.send(JSON.stringify({ status: "error", message: "Device offline" }));
+          }
         }
 
       } catch (error) {
@@ -455,6 +522,8 @@ export async function registerRoutes(
     });
 
     ws.on("close", async () => {
+      cleanupPingPong(ws);
+      
       if (isWebPanel) {
         webPanelConnections.delete(ws);
         log("Web Panel disconnected", "websocket");

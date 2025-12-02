@@ -145,11 +145,11 @@ class GuardianService : Service() {
             handleCommand(command)
         }
         
-        webSocketManager.onStreamStartRequested = { sessionId, streamType ->
+        webSocketManager.onStreamStartRequested = { sessionId, streamType, cameraFacing ->
             scope.launch {
-                Log.d(TAG, "Stream start requested: type=$streamType, sessionId=$sessionId")
+                Log.d(TAG, "Stream start requested: type=$streamType, sessionId=$sessionId, camera=$cameraFacing")
                 when (streamType) {
-                    "camera" -> streamingManager.startCameraStream(sessionId)
+                    "camera" -> streamingManager.startCameraStream(sessionId, cameraFacing)
                     "screen" -> {
                         screenCaptureData?.let { data ->
                             if (screenCaptureResultCode != 0) {
@@ -168,6 +168,11 @@ class GuardianService : Service() {
         
         webSocketManager.onStreamStopRequested = { _ ->
             streamingManager.stopStream()
+        }
+        
+        webSocketManager.onCameraSwitchRequested = { cameraFacing ->
+            Log.d(TAG, "Camera switch requested: $cameraFacing")
+            streamingManager.switchCamera(cameraFacing)
         }
         
         webSocketManager.onWebRTCSignal = { _, _, _ ->

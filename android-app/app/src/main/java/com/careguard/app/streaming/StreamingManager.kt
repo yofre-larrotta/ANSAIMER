@@ -42,6 +42,7 @@ class StreamingManager(
     
     private var currentSessionId: String? = null
     private var currentStreamType: String? = null
+    private var currentCameraFacing: String = "back" // "front" or "back"
     private val isStreaming = AtomicBoolean(false)
     private val lastFrameTime = AtomicLong(0)
     
@@ -60,17 +61,31 @@ class StreamingManager(
     private var streamingJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     
-    fun startCameraStream(sessionId: String) {
+    fun startCameraStream(sessionId: String, cameraFacing: String = "back") {
         if (isStreaming.get()) {
             Log.w(TAG, "Already streaming, stop first")
             return
         }
         
-        Log.d(TAG, "Starting camera stream for session: $sessionId")
+        Log.d(TAG, "Starting camera stream for session: $sessionId, facing: $cameraFacing")
         currentSessionId = sessionId
         currentStreamType = "camera"
+        currentCameraFacing = cameraFacing
         isStreaming.set(true)
         
+        startCameraCapture()
+    }
+    
+    fun switchCamera(cameraFacing: String) {
+        if (!isStreaming.get() || currentStreamType != "camera") {
+            Log.w(TAG, "Not streaming camera, cannot switch")
+            return
+        }
+        
+        Log.d(TAG, "Switching camera to: $cameraFacing")
+        currentCameraFacing = cameraFacing
+        
+        stopCameraCapture()
         startCameraCapture()
     }
     
@@ -139,7 +154,11 @@ class StreamingManager(
             }, cameraHandler)
             
             val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
-            val cameraId = getFrontCameraId(cameraManager) ?: getBackCameraId(cameraManager)
+            val cameraId = if (currentCameraFacing == "front") {
+                getFrontCameraId(cameraManager) ?: getBackCameraId(cameraManager)
+            } else {
+                getBackCameraId(cameraManager) ?: getFrontCameraId(cameraManager)
+            }
             
             if (cameraId == null) {
                 Log.e(TAG, "No camera available")

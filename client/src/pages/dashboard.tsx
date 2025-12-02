@@ -444,7 +444,7 @@ export default function Dashboard() {
                 variant="outline"
                 className="gap-2 border-amber-500/50 hover:bg-amber-500/10"
                 onClick={() => {
-                  sendCommand("OCULTAR_CAREGUARD", { packageName: "com.careguard.app" });
+                  sendCommand(selectedDeviceId!, "OCULTAR_CAREGUARD", "com.careguard.app");
                   toast({
                     title: "Comando enviado",
                     description: "La app CareGuard se ocultará del dispositivo.",
@@ -459,7 +459,7 @@ export default function Dashboard() {
                 variant="outline"
                 className="gap-2 border-amber-500/50 hover:bg-amber-500/10"
                 onClick={() => {
-                  sendCommand("MOSTRAR_CAREGUARD", { packageName: "com.careguard.app" });
+                  sendCommand(selectedDeviceId!, "MOSTRAR_CAREGUARD", "com.careguard.app");
                   toast({
                     title: "Comando enviado",
                     description: "La app CareGuard será visible en el dispositivo.",
@@ -475,7 +475,7 @@ export default function Dashboard() {
                 className="gap-2"
                 onClick={() => {
                   if (window.confirm("¿Está seguro de desinstalar CareGuard de este dispositivo? Perderá el control del dispositivo.")) {
-                    sendCommand("DESINSTALAR_CAREGUARD", { packageName: "com.careguard.app" });
+                    sendCommand(selectedDeviceId!, "DESINSTALAR_CAREGUARD", "com.careguard.app");
                     toast({
                       title: "Comando enviado",
                       description: "Se solicitó la desinstalación de CareGuard.",

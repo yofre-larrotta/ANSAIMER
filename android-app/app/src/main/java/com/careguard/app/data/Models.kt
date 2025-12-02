@@ -89,7 +89,8 @@ data class ServerCommand(
     val packageName: String? = null,
     val sessionId: String? = null,
     val streamType: String? = null,
-    val payload: String? = null
+    val payload: String? = null,
+    val cameraFacing: String? = null
 )
 
 @Serializable

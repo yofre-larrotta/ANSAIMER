@@ -46,8 +46,9 @@ class WebSocketManager(
     val connectionState: StateFlow<ConnectionState> = _connectionState
     
     var onCommandReceived: ((ServerCommand) -> Unit)? = null
-    var onStreamStartRequested: ((String, String) -> Unit)? = null
+    var onStreamStartRequested: ((String, String, String) -> Unit)? = null // sessionId, streamType, cameraFacing
     var onStreamStopRequested: ((String) -> Unit)? = null
+    var onCameraSwitchRequested: ((String) -> Unit)? = null // cameraFacing
     var onWebRTCSignal: ((String, String, String) -> Unit)? = null
     var onPairingSuccess: (() -> Unit)? = null
     
@@ -151,7 +152,8 @@ class WebSocketManager(
                     "START_STREAM", "iniciarStreaming" -> {
                         command.sessionId?.let { sessionId ->
                             command.streamType?.let { streamType ->
-                                onStreamStartRequested?.invoke(sessionId, streamType)
+                                val facing = command.cameraFacing ?: "back"
+                                onStreamStartRequested?.invoke(sessionId, streamType, facing)
                             }
                         }
                     }
@@ -159,6 +161,10 @@ class WebSocketManager(
                         command.sessionId?.let { sessionId ->
                             onStreamStopRequested?.invoke(sessionId)
                         }
+                    }
+                    "SWITCH_CAMERA" -> {
+                        val facing = command.cameraFacing ?: "back"
+                        onCameraSwitchRequested?.invoke(facing)
                     }
                     "webrtc_signal" -> {
                         command.sessionId?.let { sessionId ->
