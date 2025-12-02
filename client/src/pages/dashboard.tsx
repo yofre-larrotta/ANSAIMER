@@ -42,7 +42,7 @@ import { Switch } from "@/components/ui/switch";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { fetchDevices, fetchApps, fetchLogs, updateApp, deleteDevice } from "@/lib/api";
+import { fetchDevices, fetchApps, fetchLogs, updateApp, deleteDevice, clearLogs } from "@/lib/api";
 import { useWebSocket } from "@/hooks/use-websocket";
 import type { App, ActivityLog, Device } from "@shared/schema";
 
@@ -152,9 +152,34 @@ export default function Dashboard() {
     },
   });
 
+  // Clear logs mutation
+  const clearLogsMutation = useMutation({
+    mutationFn: () => clearLogs(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["logs"] });
+      toast({
+        title: "Registros borrados",
+        description: "Se han eliminado todos los registros de actividad.",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "No se pudieron borrar los registros",
+        variant: "destructive",
+      });
+    },
+  });
+
   const handleDeleteDevice = (deviceId: string, deviceName: string) => {
     if (confirm(`Are you sure you want to delete "${deviceName}"? This will remove all associated data.`)) {
       deleteDeviceMutation.mutate(deviceId);
+    }
+  };
+
+  const handleClearLogs = () => {
+    if (confirm("¿Estás seguro de que quieres borrar todos los registros de actividad?")) {
+      clearLogsMutation.mutate();
     }
   };
 
@@ -817,12 +842,27 @@ export default function Dashboard() {
           <div className="lg:col-span-1 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-heading font-semibold">System Activity</h2>
-              {wsConnected && (
-                <Badge variant="outline" className="text-xs gap-1">
-                  <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
-                  Live
-                </Badge>
-              )}
+              <div className="flex items-center gap-2">
+                {logs.length > 0 && (
+                  <Button 
+                    variant="ghost" 
+                    size="sm" 
+                    onClick={handleClearLogs}
+                    disabled={clearLogsMutation.isPending}
+                    className="text-xs text-muted-foreground hover:text-destructive"
+                    data-testid="button-clear-logs"
+                  >
+                    <Trash2 className="h-3 w-3 mr-1" />
+                    Borrar
+                  </Button>
+                )}
+                {wsConnected && (
+                  <Badge variant="outline" className="text-xs gap-1">
+                    <div className="w-1.5 h-1.5 bg-green-500 rounded-full animate-pulse" />
+                    Live
+                  </Badge>
+                )}
+              </div>
             </div>
             <Card className="h-[600px] flex flex-col bg-card/50 backdrop-blur-sm">
               <CardContent className="p-0 flex-1">

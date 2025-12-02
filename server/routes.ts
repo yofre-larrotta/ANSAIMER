@@ -893,6 +893,25 @@ export async function registerRoutes(
     }
   });
 
+  // Clear all activity logs
+  app.delete("/api/logs", async (_req, res) => {
+    try {
+      await storage.clearActivityLogs();
+      
+      // Broadcast to web panels
+      broadcastToWebPanels({
+        tipo: "actualizacion",
+        event: "logsCleared",
+        logs: [],
+      });
+      
+      res.json({ success: true, message: "Logs cleared successfully" });
+    } catch (error) {
+      console.error("Error clearing logs:", error);
+      res.status(500).json({ message: "Failed to clear logs" });
+    }
+  });
+
   // Get app download info and QR code
   app.get("/api/app/download-info", async (req, res) => {
     try {

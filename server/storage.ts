@@ -48,6 +48,7 @@ export interface IStorage {
   // Activity log methods
   getActivityLogs(deviceId?: string, limit?: number): Promise<ActivityLog[]>;
   createActivityLog(log: InsertActivityLog): Promise<ActivityLog>;
+  clearActivityLogs(): Promise<void>;
 
   // Pairing token methods
   createPairingToken(token: string, expiresAt: Date): Promise<PairingToken>;
@@ -195,6 +196,10 @@ export class DatabaseStorage implements IStorage {
       .values(log)
       .returning();
     return newLog;
+  }
+
+  async clearActivityLogs(): Promise<void> {
+    await db.delete(activityLogs);
   }
 
   // Pairing token methods

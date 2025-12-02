@@ -83,3 +83,11 @@ export async function deleteDevice(deviceId: string): Promise<void> {
   });
   if (!response.ok) throw new Error("Failed to delete device");
 }
+
+// Clear all activity logs
+export async function clearLogs(): Promise<void> {
+  const response = await fetch(`${API_BASE}/logs`, {
+    method: "DELETE",
+  });
+  if (!response.ok) throw new Error("Failed to clear logs");
+}
