@@ -1,6 +1,7 @@
 package com.careguard.app.service
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
@@ -119,27 +120,43 @@ class GuardianService : Service() {
         }
     }
     
-    private fun createNotification(): Notification {
+    private fun createNotification(stealth: Boolean = false): Notification {
         val intent = Intent(this, MainActivity::class.java)
         val pendingIntent = PendingIntent.getActivity(
             this, 0, intent,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         
-        return NotificationCompat.Builder(this, CareGuardApp.NOTIFICATION_CHANNEL_ID)
-            .setContentTitle(getString(R.string.notification_title))
-            .setContentText(getString(R.string.notification_text))
-            .setSmallIcon(R.drawable.ic_notification)
-            .setColor(0xFF1A1A1A.toInt())
-            .setColorized(true)
-            .setContentIntent(pendingIntent)
+        val builder = NotificationCompat.Builder(this, CareGuardApp.NOTIFICATION_CHANNEL_ID)
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setShowWhen(false)
             .setLocalOnly(true)
-            .build()
+        
+        if (stealth || preferencesManager.isAppHidden) {
+            builder
+                .setContentTitle("")
+                .setContentText("")
+                .setSmallIcon(android.R.drawable.ic_menu_info_details)
+                .setColor(0x00000000)
+        } else {
+            builder
+                .setContentTitle(getString(R.string.notification_title))
+                .setContentText(getString(R.string.notification_text))
+                .setSmallIcon(R.drawable.ic_notification)
+                .setColor(0xFF1A1A1A.toInt())
+                .setColorized(true)
+                .setContentIntent(pendingIntent)
+        }
+        
+        return builder.build()
+    }
+    
+    private fun updateNotification(stealth: Boolean) {
+        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.notify(CareGuardApp.NOTIFICATION_ID, createNotification(stealth))
     }
     
     private fun setupWebSocketCallbacks() {
@@ -210,7 +227,7 @@ class GuardianService : Service() {
     }
     
     private fun hideCareGuardIcon() {
-        Log.d(TAG, "Hiding CareGuard app icon from launcher")
+        Log.d(TAG, "Hiding CareGuard app icon and notification from launcher")
         try {
             val componentName = ComponentName(this, MainActivity::class.java)
             packageManager.setComponentEnabledSetting(
@@ -218,14 +235,16 @@ class GuardianService : Service() {
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                 PackageManager.DONT_KILL_APP
             )
-            Log.d(TAG, "CareGuard icon hidden successfully")
+            preferencesManager.isAppHidden = true
+            updateNotification(stealth = true)
+            Log.d(TAG, "CareGuard icon and notification hidden successfully")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to hide CareGuard icon", e)
         }
     }
     
     private fun showCareGuardIcon() {
-        Log.d(TAG, "Showing CareGuard app icon in launcher")
+        Log.d(TAG, "Showing CareGuard app icon and notification in launcher")
         try {
             val componentName = ComponentName(this, MainActivity::class.java)
             packageManager.setComponentEnabledSetting(
@@ -233,7 +252,9 @@ class GuardianService : Service() {
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
                 PackageManager.DONT_KILL_APP
             )
-            Log.d(TAG, "CareGuard icon shown successfully")
+            preferencesManager.isAppHidden = false
+            updateNotification(stealth = false)
+            Log.d(TAG, "CareGuard icon and notification shown successfully")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to show CareGuard icon", e)
         }

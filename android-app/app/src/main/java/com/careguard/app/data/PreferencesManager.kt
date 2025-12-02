@@ -24,6 +24,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_SERVER_URL = "server_url"
         private const val KEY_PAIRED = "is_paired"
         private const val KEY_PAIRING_TOKEN = "pairing_token"
+        private const val KEY_APP_HIDDEN = "is_app_hidden"
     }
     
     var deviceId: String?
@@ -41,6 +42,10 @@ class PreferencesManager(context: Context) {
     var pairingToken: String?
         get() = prefs.getString(KEY_PAIRING_TOKEN, null)
         set(value) = prefs.edit().putString(KEY_PAIRING_TOKEN, value).apply()
+    
+    var isAppHidden: Boolean
+        get() = prefs.getBoolean(KEY_APP_HIDDEN, false)
+        set(value) = prefs.edit().putBoolean(KEY_APP_HIDDEN, value).apply()
     
     fun clearAll() {
         prefs.edit().clear().apply()
