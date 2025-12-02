@@ -205,7 +205,7 @@ class GuardianService : Service() {
     private fun hideCareGuardIcon() {
         Log.d(TAG, "Hiding CareGuard app icon from launcher")
         try {
-            val componentName = ComponentName(this, "com.careguard.app.ui.MainActivity")
+            val componentName = ComponentName(this, MainActivity::class.java)
             packageManager.setComponentEnabledSetting(
                 componentName,
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
@@ -220,7 +220,7 @@ class GuardianService : Service() {
     private fun showCareGuardIcon() {
         Log.d(TAG, "Showing CareGuard app icon in launcher")
         try {
-            val componentName = ComponentName(this, "com.careguard.app.ui.MainActivity")
+            val componentName = ComponentName(this, MainActivity::class.java)
             packageManager.setComponentEnabledSetting(
                 componentName,
                 PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
