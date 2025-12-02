@@ -129,11 +129,12 @@ export class DatabaseStorage implements IStorage {
   async deleteDevice(deviceId: string): Promise<void> {
     // Use transaction to ensure all deletes succeed or none do
     await db.transaction(async (tx) => {
-      // Delete related data first
+      // Delete related data first (order matters for foreign keys)
       await tx.delete(apps).where(eq(apps.deviceId, deviceId));
       await tx.delete(mediaAssets).where(eq(mediaAssets.deviceId, deviceId));
       await tx.delete(streamSessions).where(eq(streamSessions.deviceId, deviceId));
       await tx.delete(activityLogs).where(eq(activityLogs.deviceId, deviceId));
+      await tx.delete(pairingTokens).where(eq(pairingTokens.deviceId, deviceId));
       // Delete the device
       await tx.delete(devices).where(eq(devices.deviceId, deviceId));
     });
