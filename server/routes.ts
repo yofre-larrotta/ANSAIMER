@@ -629,6 +629,43 @@ export async function registerRoutes(
     }
   });
 
+  // Delete a device
+  app.delete("/api/devices/:deviceId", async (req, res) => {
+    try {
+      const { deviceId } = req.params;
+      
+      // Get device info before deleting for the log message
+      const device = await storage.getDevice(deviceId);
+      const deviceName = device?.deviceName || deviceId;
+      
+      // Create log entry BEFORE deleting (use null deviceId to avoid FK issues)
+      await storage.createActivityLog({
+        deviceId: null,
+        type: "warning",
+        message: `Device deleted: ${deviceName}`,
+      });
+      
+      // Delete the device and all related data
+      await storage.deleteDevice(deviceId);
+      
+      // Get updated devices list
+      const updatedDevices = await storage.getDevices();
+      
+      // Broadcast update to web panels with updated devices list
+      broadcastToWebPanels({
+        tipo: "actualizacion",
+        event: "deviceDeleted",
+        deviceId,
+        devices: updatedDevices,
+      });
+      
+      res.json({ success: true, message: "Device deleted successfully" });
+    } catch (error) {
+      console.error("Error deleting device:", error);
+      res.status(500).json({ message: "Failed to delete device" });
+    }
+  });
+
   // Get apps for a specific device
   app.get("/api/devices/:deviceId/apps", async (req, res) => {
     try {

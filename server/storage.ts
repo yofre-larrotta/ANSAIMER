@@ -37,6 +37,7 @@ export interface IStorage {
   updateDeviceConnection(deviceId: string, isConnected: boolean): Promise<void>;
   updateDeviceLastSeen(deviceId: string): Promise<void>;
   updateDeviceInfo(deviceId: string, info: Partial<Device>): Promise<void>;
+  deleteDevice(deviceId: string): Promise<void>;
 
   // App methods
   getAppsByDevice(deviceId: string): Promise<App[]>;
@@ -123,6 +124,19 @@ export class DatabaseStorage implements IStorage {
       .update(devices)
       .set({ ...info, lastSeen: new Date() })
       .where(eq(devices.deviceId, deviceId));
+  }
+
+  async deleteDevice(deviceId: string): Promise<void> {
+    // Use transaction to ensure all deletes succeed or none do
+    await db.transaction(async (tx) => {
+      // Delete related data first
+      await tx.delete(apps).where(eq(apps.deviceId, deviceId));
+      await tx.delete(mediaAssets).where(eq(mediaAssets.deviceId, deviceId));
+      await tx.delete(streamSessions).where(eq(streamSessions.deviceId, deviceId));
+      await tx.delete(activityLogs).where(eq(activityLogs.deviceId, deviceId));
+      // Delete the device
+      await tx.delete(devices).where(eq(devices.deviceId, deviceId));
+    });
   }
 
   // App methods

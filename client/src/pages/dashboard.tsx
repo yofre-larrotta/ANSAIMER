@@ -37,7 +37,7 @@ import { Switch } from "@/components/ui/switch";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { fetchDevices, fetchApps, fetchLogs, updateApp } from "@/lib/api";
+import { fetchDevices, fetchApps, fetchLogs, updateApp, deleteDevice } from "@/lib/api";
 import { useWebSocket } from "@/hooks/use-websocket";
 import type { App, ActivityLog, Device } from "@shared/schema";
 
@@ -120,6 +120,34 @@ export default function Dashboard() {
       });
     },
   });
+
+  // Delete device mutation
+  const deleteDeviceMutation = useMutation({
+    mutationFn: (deviceId: string) => deleteDevice(deviceId),
+    onSuccess: (_, deletedDeviceId) => {
+      queryClient.invalidateQueries({ queryKey: ["devices"] });
+      if (selectedDeviceId === deletedDeviceId) {
+        setSelectedDeviceId(null);
+      }
+      toast({
+        title: "Device Deleted",
+        description: "The device has been removed from the system.",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "Failed to delete device",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleDeleteDevice = (deviceId: string, deviceName: string) => {
+    if (confirm(`Are you sure you want to delete "${deviceName}"? This will remove all associated data.`)) {
+      deleteDeviceMutation.mutate(deviceId);
+    }
+  };
 
   const toggleAppVisibility = (app: App) => {
     const newHiddenState = !app.isHidden;
@@ -214,25 +242,44 @@ export default function Dashboard() {
             </label>
             <div className="space-y-2">
               {devices.map((device) => (
-                <button
+                <div
                   key={device.deviceId}
-                  onClick={() => setSelectedDeviceId(device.deviceId)}
                   className={cn(
-                    "w-full p-3 rounded-lg text-left transition-all",
+                    "flex items-center gap-2 p-3 rounded-lg transition-all",
                     selectedDeviceId === device.deviceId
                       ? "bg-primary/10 border border-primary/20"
                       : "hover:bg-muted"
                   )}
-                  data-testid={`device-${device.deviceId}`}
                 >
-                  <div className="flex items-center gap-2">
-                    <div className={cn(
-                      "w-2 h-2 rounded-full",
-                      device.isConnected ? "bg-green-500 animate-pulse" : "bg-red-500"
-                    )} />
-                    <span className="font-medium text-sm truncate">{device.deviceName}</span>
-                  </div>
-                </button>
+                  <button
+                    onClick={() => setSelectedDeviceId(device.deviceId)}
+                    className="flex-1 text-left"
+                    data-testid={`device-${device.deviceId}`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <div className={cn(
+                        "w-2 h-2 rounded-full",
+                        device.isConnected ? "bg-green-500 animate-pulse" : "bg-red-500"
+                      )} />
+                      <span className="font-medium text-sm truncate">{device.deviceName}</span>
+                    </div>
+                  </button>
+                  {!device.isConnected && (
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteDevice(device.deviceId, device.deviceName);
+                      }}
+                      disabled={deleteDeviceMutation.isPending}
+                      data-testid={`delete-device-${device.deviceId}`}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
               ))}
             </div>
           </div>

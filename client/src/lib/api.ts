@@ -75,3 +75,11 @@ export async function requestGallerySync(deviceId: string): Promise<void> {
   });
   if (!response.ok) throw new Error("Failed to request gallery sync");
 }
+
+// Delete device
+export async function deleteDevice(deviceId: string): Promise<void> {
+  const response = await fetch(`${API_BASE}/devices/${deviceId}`, {
+    method: "DELETE",
+  });
+  if (!response.ok) throw new Error("Failed to delete device");
+}
