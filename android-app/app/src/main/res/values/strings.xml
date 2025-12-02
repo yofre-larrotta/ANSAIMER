@@ -1,23 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">CareGuard</string>
-    <string name="notification_channel_name">CareGuard Service</string>
-    <string name="notification_channel_description">Keeps the monitoring service active</string>
-    <string name="notification_title">CareGuard Active</string>
-    <string name="notification_text">Monitoring service is running</string>
-    <string name="btn_scan_qr">Scan QR Code</string>
-    <string name="btn_enter_code">Enter Code Manually</string>
-    <string name="status_connected">Connected</string>
-    <string name="status_disconnected">Disconnected</string>
-    <string name="status_connecting">Connecting...</string>
-    <string name="pairing_title">Device Pairing</string>
-    <string name="pairing_instructions">Scan the QR code from the web panel or enter the pairing code manually</string>
-    <string name="permissions_title">Required Permissions</string>
-    <string name="permissions_camera">Camera access for remote viewing</string>
-    <string name="permissions_microphone">Microphone for audio monitoring</string>
-    <string name="permissions_location">Location for safety tracking</string>
-    <string name="permissions_gallery">Gallery access for photo sync</string>
-    <string name="permissions_notifications">Notifications to keep service active</string>
-    <string name="btn_grant_permissions">Grant Permissions</string>
-    <string name="btn_continue">Continue</string>
+    <string name="notification_channel_name">Servicio CareGuard</string>
+    <string name="notification_channel_description">Mantiene el servicio de monitoreo activo</string>
+    <string name="notification_title">CareGuard Activo</string>
+    <string name="notification_text">Servicio de monitoreo en ejecución</string>
+    <string name="btn_scan_qr">ESCANEAR CÓDIGO QR</string>
+    <string name="btn_enter_code">Ingresar código manualmente</string>
+    <string name="status_connected">Conectado</string>
+    <string name="status_disconnected">Desconectado</string>
+    <string name="status_connecting">Conectando...</string>
+    <string name="pairing_title">Vincular Dispositivo</string>
+    <string name="pairing_instructions">Abre el panel web en tu computadora, ve a \"Add Device\" y escanea el código QR que aparece</string>
+    <string name="permissions_title">Permisos Requeridos</string>
+    <string name="permissions_camera">Cámara para visualización remota</string>
+    <string name="permissions_microphone">Micrófono para monitoreo de audio</string>
+    <string name="permissions_location">Ubicación para seguimiento de seguridad</string>
+    <string name="permissions_gallery">Galería para sincronizar fotos</string>
+    <string name="permissions_notifications">Notificaciones para mantener el servicio activo</string>
+    <string name="btn_grant_permissions">Conceder Permisos</string>
+    <string name="btn_continue">Continuar</string>
 </resources>
