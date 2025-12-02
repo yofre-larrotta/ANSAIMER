@@ -129,7 +129,7 @@ class GuardianService : Service() {
         return NotificationCompat.Builder(this, CareGuardApp.NOTIFICATION_CHANNEL_ID)
             .setContentTitle(getString(R.string.notification_title))
             .setContentText(getString(R.string.notification_text))
-            .setSmallIcon(android.R.drawable.ic_lock_silent_mode)
+            .setSmallIcon(R.drawable.ic_notification)
             .setColor(0xFF1A1A1A.toInt())
             .setColorized(true)
             .setContentIntent(pendingIntent)
