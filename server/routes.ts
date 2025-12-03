@@ -715,6 +715,50 @@ export async function registerRoutes(
     }
   });
 
+  // Update device name
+  app.patch("/api/devices/:deviceId", async (req, res) => {
+    try {
+      const { deviceId } = req.params;
+      const { deviceName } = req.body;
+      
+      if (!deviceName || typeof deviceName !== 'string' || deviceName.trim().length === 0) {
+        return res.status(400).json({ message: "Device name is required" });
+      }
+      
+      const device = await storage.getDevice(deviceId);
+      if (!device) {
+        return res.status(404).json({ message: "Device not found" });
+      }
+      
+      const oldName = device.deviceName;
+      const newName = deviceName.trim();
+      
+      await storage.updateDeviceInfo(deviceId, { deviceName: newName });
+      
+      await storage.createActivityLog({
+        deviceId,
+        type: "info",
+        message: `Device renamed: "${oldName}" → "${newName}"`,
+      });
+      
+      const updatedDevices = await storage.getDevices();
+      const logs = await storage.getActivityLogs(undefined, 50);
+      
+      broadcastToWebPanels({
+        tipo: "actualizacion",
+        event: "deviceRenamed",
+        deviceId,
+        devices: updatedDevices,
+        newLogs: logs.slice(0, 1),
+      });
+      
+      res.json({ success: true, deviceName: newName });
+    } catch (error) {
+      console.error("Error renaming device:", error);
+      res.status(500).json({ message: "Failed to rename device" });
+    }
+  });
+
   // Delete a device
   app.delete("/api/devices/:deviceId", async (req, res) => {
     try {

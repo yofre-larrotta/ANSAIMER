@@ -84,6 +84,17 @@ export async function deleteDevice(deviceId: string): Promise<void> {
   if (!response.ok) throw new Error("Failed to delete device");
 }
 
+// Rename device
+export async function renameDevice(deviceId: string, deviceName: string): Promise<{ success: boolean; deviceName: string }> {
+  const response = await fetch(`${API_BASE}/devices/${deviceId}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ deviceName }),
+  });
+  if (!response.ok) throw new Error("Failed to rename device");
+  return response.json();
+}
+
 // Clear all activity logs
 export async function clearLogs(): Promise<void> {
   const response = await fetch(`${API_BASE}/logs`, {

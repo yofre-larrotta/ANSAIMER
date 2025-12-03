@@ -31,7 +31,10 @@ import {
   BatteryLow,
   BatteryCharging,
   MapPin,
-  Clock
+  Clock,
+  Pencil,
+  Check,
+  X
 } from "lucide-react";
 import { Link } from "wouter";
 import { Input } from "@/components/ui/input";
@@ -40,15 +43,26 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { fetchDevices, fetchApps, fetchLogs, updateApp, deleteDevice, clearLogs } from "@/lib/api";
+import { fetchDevices, fetchApps, fetchLogs, updateApp, deleteDevice, clearLogs, renameDevice } from "@/lib/api";
 import { useWebSocket } from "@/hooks/use-websocket";
 import type { App, ActivityLog, Device } from "@shared/schema";
 
 export default function Dashboard() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedDeviceId, setSelectedDeviceId] = useState<string | null>(null);
+  const [renameDialogOpen, setRenameDialogOpen] = useState(false);
+  const [deviceToRename, setDeviceToRename] = useState<Device | null>(null);
+  const [newDeviceName, setNewDeviceName] = useState("");
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -151,6 +165,45 @@ export default function Dashboard() {
       });
     },
   });
+
+  // Rename device mutation
+  const renameDeviceMutation = useMutation({
+    mutationFn: ({ deviceId, deviceName }: { deviceId: string; deviceName: string }) => 
+      renameDevice(deviceId, deviceName),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["devices"] });
+      setRenameDialogOpen(false);
+      setDeviceToRename(null);
+      setNewDeviceName("");
+      toast({
+        title: "Nombre Actualizado",
+        description: "El nombre del dispositivo ha sido cambiado.",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "No se pudo cambiar el nombre del dispositivo",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const handleOpenRenameDialog = (device: Device, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setDeviceToRename(device);
+    setNewDeviceName(device.deviceName);
+    setRenameDialogOpen(true);
+  };
+
+  const handleRenameDevice = () => {
+    if (deviceToRename && newDeviceName.trim()) {
+      renameDeviceMutation.mutate({
+        deviceId: deviceToRename.deviceId,
+        deviceName: newDeviceName.trim(),
+      });
+    }
+  };
 
   // Clear logs mutation
   const clearLogsMutation = useMutation({
@@ -359,6 +412,16 @@ export default function Dashboard() {
                     </div>
                   </button>
                   <div className="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-muted-foreground hover:text-primary hover:bg-primary/10"
+                      onClick={(e) => handleOpenRenameDialog(device, e)}
+                      data-testid={`rename-device-${device.deviceId}`}
+                      title="Cambiar nombre"
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
                     <Button
                       variant="ghost"
                       size="icon"
@@ -900,6 +963,73 @@ export default function Dashboard() {
           </div>
         </div>
       </main>
+
+      {/* Rename Device Dialog */}
+      <Dialog open={renameDialogOpen} onOpenChange={setRenameDialogOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Pencil className="h-5 w-5 text-primary" />
+              Cambiar Nombre del Dispositivo
+            </DialogTitle>
+            <DialogDescription>
+              Asigna un nombre para identificar a qué persona pertenece este teléfono.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-4">
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Nombre actual</label>
+              <p className="text-sm text-muted-foreground bg-muted px-3 py-2 rounded-md">
+                {deviceToRename?.deviceName}
+              </p>
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="newName" className="text-sm font-medium">Nuevo nombre</label>
+              <Input
+                id="newName"
+                placeholder="Ej: Mamá Rosa, Abuela Carmen, Papá Juan..."
+                value={newDeviceName}
+                onChange={(e) => setNewDeviceName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && newDeviceName.trim()) {
+                    handleRenameDevice();
+                  }
+                }}
+                data-testid="input-new-device-name"
+              />
+              <p className="text-xs text-muted-foreground">
+                Usa un nombre que te ayude a identificar a la persona.
+              </p>
+            </div>
+          </div>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button
+              variant="outline"
+              onClick={() => setRenameDialogOpen(false)}
+              data-testid="button-cancel-rename"
+            >
+              Cancelar
+            </Button>
+            <Button
+              onClick={handleRenameDevice}
+              disabled={!newDeviceName.trim() || renameDeviceMutation.isPending}
+              data-testid="button-save-rename"
+            >
+              {renameDeviceMutation.isPending ? (
+                <>
+                  <RefreshCw className="h-4 w-4 mr-2 animate-spin" />
+                  Guardando...
+                </>
+              ) : (
+                <>
+                  <Check className="h-4 w-4 mr-2" />
+                  Guardar
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
