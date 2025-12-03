@@ -358,38 +358,36 @@ export default function Dashboard() {
                       </span>
                     </div>
                   </button>
-                  {!device.isConnected && (
-                    <div className="flex items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 text-primary hover:text-primary hover:bg-primary/10"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleReconnect(device.deviceId);
-                        }}
-                        disabled={reconnectingDevices.has(device.deviceId)}
-                        data-testid={`reconnect-device-${device.deviceId}`}
-                        title="Reconectar dispositivo"
-                      >
-                        <RefreshCw className={cn("h-4 w-4", reconnectingDevices.has(device.deviceId) && "animate-spin")} />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteDevice(device.deviceId, device.deviceName);
-                        }}
-                        disabled={deleteDeviceMutation.isPending}
-                        data-testid={`delete-device-${device.deviceId}`}
-                        title="Eliminar dispositivo"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  )}
+                  <div className="flex items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-primary hover:text-primary hover:bg-primary/10"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleReconnect(device.deviceId);
+                      }}
+                      disabled={reconnectingDevices.has(device.deviceId)}
+                      data-testid={`reconnect-device-${device.deviceId}`}
+                      title="Reconectar dispositivo"
+                    >
+                      <RefreshCw className={cn("h-4 w-4", reconnectingDevices.has(device.deviceId) && "animate-spin")} />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteDevice(device.deviceId, device.deviceName);
+                      }}
+                      disabled={deleteDeviceMutation.isPending}
+                      data-testid={`delete-device-${device.deviceId}`}
+                      title="Eliminar dispositivo"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
