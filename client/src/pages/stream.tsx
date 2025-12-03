@@ -34,6 +34,11 @@ import type { Device } from "@shared/schema";
 
 type StreamType = 'screen' | 'camera' | 'microphone';
 
+const ICE_SERVERS = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+];
+
 export default function StreamPage() {
   const params = useParams<{ deviceId: string }>();
   const deviceId = params.deviceId;
@@ -50,11 +55,13 @@ export default function StreamPage() {
   const [frameData, setFrameData] = useState<string | null>(null);
   const [lastFrameTime, setLastFrameTime] = useState<number>(0);
   const [cameraFacing, setCameraFacing] = useState<'front' | 'back'>('back');
+  const [audioActive, setAudioActive] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const connectionStatusRef = useRef<'connecting' | 'connected' | 'disconnected'>('disconnected');
   const connectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const { toast } = useToast();
   
   // Keep ref in sync with state
@@ -78,6 +85,96 @@ export default function StreamPage() {
     currentSessionIdRef.current = currentSessionId;
   }, [currentSessionId]);
 
+  const createPeerConnection = useCallback(() => {
+    if (peerConnectionRef.current) {
+      peerConnectionRef.current.close();
+    }
+    
+    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    peerConnectionRef.current = pc;
+    
+    pc.ontrack = (event) => {
+      console.log("Received remote track:", event.track.kind);
+      if (event.track.kind === 'audio' && audioRef.current) {
+        const stream = new MediaStream([event.track]);
+        audioRef.current.srcObject = stream;
+        audioRef.current.play().catch(err => console.error("Audio play error:", err));
+        setAudioActive(true);
+        setConnectionStatus('connected');
+      }
+    };
+    
+    pc.onicecandidate = (event) => {
+      if (event.candidate && wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({
+          tipo: "webrtc_signal",
+          targetType: "device",
+          targetDeviceId: deviceId,
+          sessionId: currentSessionIdRef.current,
+          signalType: "ice-candidate",
+          payload: JSON.stringify({
+            sdpMid: event.candidate.sdpMid,
+            sdpMLineIndex: event.candidate.sdpMLineIndex,
+            candidate: event.candidate.candidate,
+          }),
+        }));
+      }
+    };
+    
+    pc.oniceconnectionstatechange = () => {
+      console.log("ICE connection state:", pc.iceConnectionState);
+      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+        setConnectionStatus('connected');
+      } else if (pc.iceConnectionState === 'failed' || pc.iceConnectionState === 'disconnected') {
+        setConnectionStatus('disconnected');
+      }
+    };
+    
+    return pc;
+  }, [deviceId]);
+  
+  const handleWebRTCOffer = useCallback(async (offer: RTCSessionDescriptionInit, sessionId: string) => {
+    console.log("Handling WebRTC offer for session:", sessionId);
+    
+    const pc = createPeerConnection();
+    
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(offer));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(JSON.stringify({
+          tipo: "webrtc_signal",
+          targetType: "device",
+          targetDeviceId: deviceId,
+          sessionId: sessionId,
+          signalType: "answer",
+          payload: JSON.stringify({
+            type: "answer",
+            sdp: answer.sdp,
+          }),
+        }));
+      }
+    } catch (error) {
+      console.error("Error handling WebRTC offer:", error);
+    }
+  }, [deviceId, createPeerConnection]);
+  
+  const handleWebRTCIceCandidate = useCallback(async (candidateData: { sdpMid: string; sdpMLineIndex: number; candidate: string }) => {
+    if (peerConnectionRef.current && peerConnectionRef.current.remoteDescription) {
+      try {
+        await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate({
+          sdpMid: candidateData.sdpMid,
+          sdpMLineIndex: candidateData.sdpMLineIndex,
+          candidate: candidateData.candidate,
+        }));
+      } catch (error) {
+        console.error("Error adding ICE candidate:", error);
+      }
+    }
+  }, []);
+
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
       try {
@@ -85,14 +182,15 @@ export default function StreamPage() {
         
         if (message.tipo === "actualizacion") {
           if (message.event === "streamStarted" && message.deviceId === deviceId) {
-            // Clear connection timeout since we got a response
             if (connectTimeoutRef.current) {
               clearTimeout(connectTimeoutRef.current);
               connectTimeoutRef.current = null;
             }
             setCurrentSessionId(message.sessionId);
             setIsStreaming(true);
-            setConnectionStatus('connected');
+            if (message.streamType !== 'microphone') {
+              setConnectionStatus('connected');
+            }
             if (message.cameraFacing) {
               setCameraFacing(message.cameraFacing as 'front' | 'back');
             }
@@ -108,6 +206,11 @@ export default function StreamPage() {
             setConnectionStatus('disconnected');
             setCurrentSessionId(null);
             setFrameData(null);
+            setAudioActive(false);
+            if (peerConnectionRef.current) {
+              peerConnectionRef.current.close();
+              peerConnectionRef.current = null;
+            }
           }
           
           if (message.event === "cameraSwitched" && message.deviceId === deviceId && message.cameraFacing) {
@@ -120,10 +223,34 @@ export default function StreamPage() {
         }
         
         if (message.tipo === "streamFrame") {
-          // Use ref to always get latest sessionId
           if (message.sessionId === currentSessionIdRef.current) {
             setFrameData(message.frameData);
             setLastFrameTime(Date.now());
+          }
+        }
+        
+        if (message.tipo === "webrtc_signal" && message.from === deviceId) {
+          const { signalType, payload, sessionId } = message;
+          
+          if (signalType === "offer" && payload) {
+            try {
+              const offerData = JSON.parse(payload);
+              const sdp = offerData.sdp?.replace(/\\n/g, '\n');
+              if (sdp) {
+                handleWebRTCOffer({ type: 'offer', sdp }, sessionId);
+              }
+            } catch (e) {
+              console.error("Error parsing WebRTC offer:", e);
+            }
+          }
+          
+          if (signalType === "ice-candidate" && payload) {
+            try {
+              const candidateData = JSON.parse(payload);
+              handleWebRTCIceCandidate(candidateData);
+            } catch (e) {
+              console.error("Error parsing ICE candidate:", e);
+            }
           }
         }
       } catch (error) {
@@ -141,7 +268,7 @@ export default function StreamPage() {
         ws.removeEventListener("message", handleMessage);
       }
     };
-  }, [socketVersion, deviceId, toast]);
+  }, [socketVersion, deviceId, toast, handleWebRTCOffer, handleWebRTCIceCandidate]);
 
   // Reset streaming state when WebSocket disconnects
   useEffect(() => {
@@ -190,6 +317,12 @@ export default function StreamPage() {
     // Reset state before starting new stream
     setFrameData(null);
     setCurrentSessionId(null);
+    setAudioActive(false);
+    
+    if (peerConnectionRef.current) {
+      peerConnectionRef.current.close();
+      peerConnectionRef.current = null;
+    }
     
     const selectedFacing = facing || cameraFacing;
     setActiveStream(type);
@@ -233,7 +366,6 @@ export default function StreamPage() {
   };
 
   const handleStopStream = () => {
-    // Clear connection timeout
     if (connectTimeoutRef.current) {
       clearTimeout(connectTimeoutRef.current);
       connectTimeoutRef.current = null;
@@ -243,11 +375,21 @@ export default function StreamPage() {
       stopStreaming(currentSessionId, deviceId);
     }
     
+    if (peerConnectionRef.current) {
+      peerConnectionRef.current.close();
+      peerConnectionRef.current = null;
+    }
+    
+    if (audioRef.current) {
+      audioRef.current.srcObject = null;
+    }
+    
     setIsStreaming(false);
     setActiveStream(null);
     setConnectionStatus('disconnected');
     setCurrentSessionId(null);
     setFrameData(null);
+    setAudioActive(false);
     
     toast({
       title: "Stream Ended",
@@ -255,11 +397,13 @@ export default function StreamPage() {
     });
   };
   
-  // Cleanup on unmount
   useEffect(() => {
     return () => {
       if (connectTimeoutRef.current) {
         clearTimeout(connectTimeoutRef.current);
+      }
+      if (peerConnectionRef.current) {
+        peerConnectionRef.current.close();
       }
     };
   }, []);
@@ -340,14 +484,34 @@ export default function StreamPage() {
                   {activeStream === 'microphone' ? (
                     <div className="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-primary/20 to-primary/5">
                       <div className="relative">
-                        <div className="absolute inset-0 bg-primary/20 rounded-full animate-ping" style={{ animationDuration: '1.5s' }} />
-                        <div className="relative h-24 w-24 rounded-full bg-primary/30 flex items-center justify-center">
-                          <Mic className="h-12 w-12 text-primary" />
+                        {audioActive ? (
+                          <div className="absolute inset-0 bg-green-500/30 rounded-full animate-ping" style={{ animationDuration: '1.5s' }} />
+                        ) : (
+                          <div className="absolute inset-0 bg-primary/20 rounded-full animate-pulse" />
+                        )}
+                        <div className={`relative h-24 w-24 rounded-full flex items-center justify-center ${audioActive ? 'bg-green-500/30' : 'bg-primary/30'}`}>
+                          {connectionStatus === 'connecting' ? (
+                            <Loader2 className="h-12 w-12 text-primary animate-spin" />
+                          ) : (
+                            <Mic className={`h-12 w-12 ${audioActive ? 'text-green-500' : 'text-primary'}`} />
+                          )}
                         </div>
                       </div>
-                      <p className="text-white mt-6 text-lg font-medium">Listening to Device Audio</p>
-                      <p className="text-white/60 text-sm mt-2">Audio stream is active</p>
-                      <audio ref={audioRef} className="hidden" />
+                      <p className="text-white mt-6 text-lg font-medium">
+                        {connectionStatus === 'connecting' 
+                          ? 'Connecting to device...'
+                          : audioActive 
+                            ? 'Listening to Device Audio' 
+                            : 'Waiting for audio stream...'}
+                      </p>
+                      <p className="text-white/60 text-sm mt-2">
+                        {connectionStatus === 'connecting' 
+                          ? 'Establishing WebRTC connection'
+                          : audioActive 
+                            ? 'Audio stream is active - adjust volume below' 
+                            : 'Waiting for Android to send audio'}
+                      </p>
+                      <audio ref={audioRef} autoPlay playsInline />
                     </div>
                   ) : frameData ? (
                     <img 
