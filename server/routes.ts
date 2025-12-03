@@ -6,6 +6,7 @@ import { z } from "zod";
 import { log } from "./index";
 import QRCode from "qrcode";
 import { nanoid } from "nanoid";
+import { ObjectStorageService } from "./objectStorage";
 
 // WebSocket client maps
 const deviceConnections = new Map<string, WebSocket>(); // Android devices
@@ -919,16 +920,25 @@ export async function registerRoutes(
       const host = req.headers.host;
       const downloadUrl = `${protocol}://${host}/api/app/download`;
       
-      // Check if APK exists
-      const fs = await import('fs');
-      const path = await import('path');
-      const apkPath = path.join(process.cwd(), 'public', 'downloads', 'careguard.apk');
-      const apkExists = fs.existsSync(apkPath);
-      
+      let apkExists = false;
       let fileSize = 0;
-      if (apkExists) {
-        const stats = fs.statSync(apkPath);
-        fileSize = stats.size;
+      
+      // Try Object Storage first (for production)
+      try {
+        const objectStorage = new ObjectStorageService();
+        const apkInfo = await objectStorage.getAPKInfo('careguard.apk');
+        apkExists = apkInfo.exists;
+        fileSize = apkInfo.size;
+      } catch (objError) {
+        // Fallback to filesystem (for development)
+        const fs = await import('fs');
+        const path = await import('path');
+        const apkPath = path.join(process.cwd(), 'public', 'downloads', 'careguard.apk');
+        apkExists = fs.existsSync(apkPath);
+        if (apkExists) {
+          const stats = fs.statSync(apkPath);
+          fileSize = stats.size;
+        }
       }
       
       // Generate QR code for download
@@ -950,6 +960,7 @@ export async function registerRoutes(
         version: '1.0.0'
       });
     } catch (error) {
+      console.error("Error getting download info:", error);
       res.status(500).json({ message: "Failed to get download info" });
     }
   });
@@ -957,13 +968,27 @@ export async function registerRoutes(
   // Download APK file
   app.get("/api/app/download", async (req, res) => {
     try {
+      // Try Object Storage first (for production)
+      try {
+        const objectStorage = new ObjectStorageService();
+        const apkFile = await objectStorage.getAPKFile('careguard.apk');
+        if (apkFile) {
+          res.setHeader('Content-Disposition', 'attachment; filename=careguard.apk');
+          await objectStorage.downloadObject(apkFile, res);
+          return;
+        }
+      } catch (objError) {
+        console.log("Object Storage not available, trying filesystem...");
+      }
+      
+      // Fallback to filesystem (for development)
       const fs = await import('fs');
       const path = await import('path');
       const apkPath = path.join(process.cwd(), 'public', 'downloads', 'careguard.apk');
       
       if (!fs.existsSync(apkPath)) {
         return res.status(404).json({ 
-          message: "APK file not found. Please upload careguard.apk to public/downloads/" 
+          message: "APK file not found. Please upload careguard.apk" 
         });
       }
       
@@ -973,6 +998,7 @@ export async function registerRoutes(
       const fileStream = fs.createReadStream(apkPath);
       fileStream.pipe(res);
     } catch (error) {
+      console.error("Error downloading APK:", error);
       res.status(500).json({ message: "Failed to download APK" });
     }
   });
@@ -980,30 +1006,52 @@ export async function registerRoutes(
   // Upload APK file (for admin use)
   app.post("/api/app/upload", async (req, res) => {
     try {
-      const fs = await import('fs');
-      const path = await import('path');
-      const downloadsDir = path.join(process.cwd(), 'public', 'downloads');
-      
-      // Ensure directory exists
-      if (!fs.existsSync(downloadsDir)) {
-        fs.mkdirSync(downloadsDir, { recursive: true });
-      }
-      
-      const apkPath = path.join(downloadsDir, 'careguard.apk');
-      
       // Collect the raw body data
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on('end', () => {
-        const buffer = Buffer.concat(chunks);
-        fs.writeFileSync(apkPath, buffer);
-        
-        res.json({ 
-          message: "APK uploaded successfully",
-          size: buffer.length
-        });
+      req.on('end', async () => {
+        try {
+          const buffer = Buffer.concat(chunks);
+          
+          // Try Object Storage first (for production)
+          try {
+            const objectStorage = new ObjectStorageService();
+            await objectStorage.uploadAPK(buffer, 'careguard.apk');
+            console.log("APK uploaded to Object Storage successfully");
+            res.json({ 
+              message: "APK uploaded successfully",
+              size: buffer.length,
+              storage: "cloud"
+            });
+            return;
+          } catch (objError) {
+            console.log("Object Storage not available, trying filesystem...", objError);
+          }
+          
+          // Fallback to filesystem (for development)
+          const fs = await import('fs');
+          const path = await import('path');
+          const downloadsDir = path.join(process.cwd(), 'public', 'downloads');
+          
+          if (!fs.existsSync(downloadsDir)) {
+            fs.mkdirSync(downloadsDir, { recursive: true });
+          }
+          
+          const apkPath = path.join(downloadsDir, 'careguard.apk');
+          fs.writeFileSync(apkPath, buffer);
+          
+          res.json({ 
+            message: "APK uploaded successfully",
+            size: buffer.length,
+            storage: "local"
+          });
+        } catch (innerError) {
+          console.error("Error processing upload:", innerError);
+          res.status(500).json({ message: "Failed to upload APK" });
+        }
       });
     } catch (error) {
+      console.error("Error uploading APK:", error);
       res.status(500).json({ message: "Failed to upload APK" });
     }
   });
