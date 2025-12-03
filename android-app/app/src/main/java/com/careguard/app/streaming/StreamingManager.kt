@@ -31,13 +31,13 @@ class StreamingManager(
 ) {
     companion object {
         private const val TAG = "StreamingManager"
-        private const val FRAME_INTERVAL_MS = 200L
-        private const val JPEG_QUALITY = 40
-        private const val CAMERA_WIDTH = 480
-        private const val CAMERA_HEIGHT = 640
-        private const val SCREEN_WIDTH = 540
-        private const val SCREEN_HEIGHT = 960
-        private const val MAX_FRAME_SIZE_BYTES = 100_000
+        private const val FRAME_INTERVAL_MS = 66L  // ~15 FPS for smoother video
+        private const val JPEG_QUALITY = 50  // Better quality
+        private const val CAMERA_WIDTH = 640
+        private const val CAMERA_HEIGHT = 480
+        private const val SCREEN_WIDTH = 720
+        private const val SCREEN_HEIGHT = 1280
+        private const val MAX_FRAME_SIZE_BYTES = 150_000  // Allow larger frames
     }
     
     private var currentSessionId: String? = null

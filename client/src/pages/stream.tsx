@@ -59,9 +59,11 @@ export default function StreamPage() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const imageRef = useRef<HTMLImageElement>(null);
   const connectionStatusRef = useRef<'connecting' | 'connected' | 'disconnected'>('disconnected');
   const connectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
+  const frameBufferRef = useRef<string | null>(null);
   const { toast } = useToast();
   
   // Keep ref in sync with state
@@ -224,6 +226,11 @@ export default function StreamPage() {
         
         if (message.tipo === "streamFrame") {
           if (message.sessionId === currentSessionIdRef.current) {
+            // Direct DOM update for better performance (skip React render cycle)
+            if (imageRef.current) {
+              imageRef.current.src = `data:image/jpeg;base64,${message.frameData}`;
+            }
+            frameBufferRef.current = message.frameData;
             setFrameData(message.frameData);
             setLastFrameTime(Date.now());
           }
@@ -515,9 +522,11 @@ export default function StreamPage() {
                     </div>
                   ) : frameData ? (
                     <img 
+                      ref={imageRef}
                       src={`data:image/jpeg;base64,${frameData}`}
                       alt="Stream"
                       className="w-full h-full object-contain"
+                      style={{ imageRendering: 'auto' }}
                     />
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-gray-900 to-black">
