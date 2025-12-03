@@ -19,6 +19,10 @@ localPort = 33773
 externalPort = 3000
 
 [[ports]]
+localPort = 36191
+externalPort = 4200
+
+[[ports]]
 localPort = 36433
 externalPort = 3001
 
@@ -57,3 +61,11 @@ waitForPort = 5000
 [agent]
 mockupState = "FULLSTACK"
 integrations = ["javascript_database:1.0.0"]
+
+[objectStorage]
+defaultBucketID = "replit-objstore-8a993990-aeae-4e64-8201-fc4530cd3426"
+
+[userenv]
+
+[userenv.shared]
+PRIVATE_OBJECT_DIR = "/careguard-files"
