@@ -86,18 +86,32 @@ class PairingActivity : AppCompatActivity() {
     private fun handleScannedUrl(url: String) {
         try {
             val uri = URI(url)
-            val path = uri.path
+            val path = uri.path ?: ""
             
             if (path.startsWith("/pair/")) {
                 val token = path.substringAfterLast("/")
-                val serverUrl = "${uri.scheme}://${uri.host}"
                 
-                pairWithToken(serverUrl, token)
+                val scheme = uri.scheme ?: "https"
+                val host = uri.host ?: ""
+                val port = uri.port
+                
+                val serverUrl = if (port > 0 && port != 443 && port != 80) {
+                    "$scheme://$host:$port"
+                } else {
+                    "$scheme://$host"
+                }
+                
+                if (host.isNotEmpty() && token.isNotEmpty()) {
+                    pairWithToken(serverUrl, token)
+                } else {
+                    Toast.makeText(this, "Código QR inválido", Toast.LENGTH_SHORT).show()
+                }
             } else {
-                Toast.makeText(this, "Invalid QR code format", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Formato de código QR inválido", Toast.LENGTH_SHORT).show()
             }
         } catch (e: Exception) {
-            Toast.makeText(this, "Failed to parse QR code", Toast.LENGTH_SHORT).show()
+            android.util.Log.e("PairingActivity", "Error parsing QR code: $url", e)
+            Toast.makeText(this, "Error al leer el código QR", Toast.LENGTH_SHORT).show()
         }
     }
     
