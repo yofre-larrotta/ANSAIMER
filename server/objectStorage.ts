@@ -101,6 +101,22 @@ export class ObjectStorageService {
     }
   }
 
+  async deleteAPK(fileName: string = "careguard.apk"): Promise<boolean> {
+    try {
+      const file = await this.getAPKFile(fileName);
+      if (!file) {
+        return false;
+      }
+      
+      await file.delete();
+      console.log(`APK deleted: ${fileName}`);
+      return true;
+    } catch (error) {
+      console.error("Error deleting APK file:", error);
+      return false;
+    }
+  }
+
   async downloadObject(file: File, res: Response, cacheTtlSec: number = 3600) {
     try {
       const [metadata] = await file.getMetadata();

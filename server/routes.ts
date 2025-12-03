@@ -1100,5 +1100,47 @@ export async function registerRoutes(
     }
   });
 
+  // Delete APK file
+  app.delete("/api/app/delete", async (_req, res) => {
+    try {
+      let deleted = false;
+      
+      // Try Object Storage first (for production)
+      try {
+        const objectStorage = new ObjectStorageService();
+        deleted = await objectStorage.deleteAPK('careguard.apk');
+        if (deleted) {
+          console.log("APK deleted from Object Storage");
+        }
+      } catch (objError) {
+        console.log("Object Storage not available, trying filesystem...", objError);
+      }
+      
+      // Also try to delete from filesystem
+      try {
+        const fs = await import('fs');
+        const path = await import('path');
+        const apkPath = path.join(process.cwd(), 'public', 'downloads', 'careguard.apk');
+        
+        if (fs.existsSync(apkPath)) {
+          fs.unlinkSync(apkPath);
+          deleted = true;
+          console.log("APK deleted from filesystem");
+        }
+      } catch (fsError) {
+        console.log("Filesystem delete error:", fsError);
+      }
+      
+      if (deleted) {
+        res.json({ message: "APK eliminado correctamente", deleted: true });
+      } else {
+        res.status(404).json({ message: "No se encontró ningún APK para eliminar", deleted: false });
+      }
+    } catch (error) {
+      console.error("Error deleting APK:", error);
+      res.status(500).json({ message: "Error al eliminar el APK" });
+    }
+  });
+
   return httpServer;
 }
