@@ -25,6 +25,7 @@ import com.careguard.app.R
 import com.careguard.app.data.*
 import com.careguard.app.ui.MainActivity
 import com.careguard.app.streaming.StreamingManager
+import com.careguard.app.webrtc.WebRTCManager
 import com.careguard.app.websocket.ConnectionState
 import com.careguard.app.websocket.WebSocketManager
 import com.google.android.gms.location.*
@@ -59,6 +60,7 @@ class GuardianService : Service() {
     private lateinit var preferencesManager: PreferencesManager
     private lateinit var webSocketManager: WebSocketManager
     private lateinit var streamingManager: StreamingManager
+    private lateinit var webRTCManager: WebRTCManager
     private lateinit var fusedLocationClient: FusedLocationProviderClient
     
     private var currentLocation: LocationInfo? = null
@@ -75,6 +77,7 @@ class GuardianService : Service() {
         preferencesManager = PreferencesManager(this)
         webSocketManager = WebSocketManager(preferencesManager)
         streamingManager = StreamingManager(this, webSocketManager)
+        webRTCManager = WebRTCManager(this, webSocketManager)
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         
         setupWebSocketCallbacks()
@@ -133,6 +136,7 @@ class GuardianService : Service() {
         scope.cancel()
         webSocketManager.disconnect()
         streamingManager.release()
+        webRTCManager.release()
         
         try {
             unregisterReceiver(batteryReceiver)
@@ -200,7 +204,8 @@ class GuardianService : Service() {
                         } ?: Log.e(TAG, "Screen capture data not available")
                     }
                     "microphone" -> {
-                        Log.d(TAG, "Microphone streaming not implemented yet")
+                        Log.d(TAG, "Starting microphone WebRTC stream")
+                        webRTCManager.startMicrophoneStream(sessionId)
                     }
                 }
             }
@@ -208,6 +213,7 @@ class GuardianService : Service() {
         
         webSocketManager.onStreamStopRequested = { _ ->
             streamingManager.stopStream()
+            webRTCManager.stopStream()
         }
         
         webSocketManager.onCameraSwitchRequested = { cameraFacing ->
@@ -215,8 +221,9 @@ class GuardianService : Service() {
             streamingManager.switchCamera(cameraFacing)
         }
         
-        webSocketManager.onWebRTCSignal = { _, _, _ ->
-            Log.d(TAG, "WebRTC signal received but using frame-based streaming")
+        webSocketManager.onWebRTCSignal = { sessionId, signalType, payload ->
+            Log.d(TAG, "WebRTC signal received: type=$signalType")
+            webRTCManager.handleWebRTCSignal(sessionId, signalType, payload)
         }
     }
     
