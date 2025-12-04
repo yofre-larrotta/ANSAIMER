@@ -175,46 +175,43 @@ export default function DownloadPage() {
                   </div>
                 </div>
 
-                {downloadInfo?.apkExists ? (
-                  <a 
-                    href="/api/app/download" 
-                    download="careguard.apk"
-                    className="block"
-                  >
-                    <Button 
-                      className="w-full bg-indigo-600 hover:bg-indigo-700"
-                      data-testid="button-download-apk"
+                <div className="space-y-3">
+                  {downloadInfo?.apkExists && (
+                    <a 
+                      href="/api/app/download" 
+                      download="careguard.apk"
+                      className="block"
                     >
-                      <Download className="w-4 h-4 mr-2" />
-                      Descargar APK
-                    </Button>
-                  </a>
-                ) : (
-                  <div className="space-y-3">
-                    <p className="text-sm text-slate-400 text-center">
-                      Sube el APK compilado para habilitar la descarga
-                    </p>
-                    <label className="block">
-                      <input
-                        type="file"
-                        accept=".apk"
-                        onChange={handleFileUpload}
-                        className="hidden"
-                        data-testid="input-upload-apk"
-                      />
                       <Button 
-                        className="w-full bg-amber-600 hover:bg-amber-700"
-                        disabled={uploading}
-                        asChild
+                        className="w-full bg-indigo-600 hover:bg-indigo-700"
+                        data-testid="button-download-apk"
                       >
-                        <span className="cursor-pointer">
-                          <Upload className="w-4 h-4 mr-2" />
-                          {uploading ? "Subiendo..." : "Subir APK"}
-                        </span>
+                        <Download className="w-4 h-4 mr-2" />
+                        Descargar APK
                       </Button>
-                    </label>
-                  </div>
-                )}
+                    </a>
+                  )}
+                  
+                  <label className="block">
+                    <input
+                      type="file"
+                      accept=".apk"
+                      onChange={handleFileUpload}
+                      className="hidden"
+                      data-testid="input-upload-apk"
+                    />
+                    <Button 
+                      className={`w-full ${downloadInfo?.apkExists ? 'bg-slate-700 hover:bg-slate-600' : 'bg-amber-600 hover:bg-amber-700'}`}
+                      disabled={uploading}
+                      asChild
+                    >
+                      <span className="cursor-pointer">
+                        <Upload className="w-4 h-4 mr-2" />
+                        {uploading ? "Subiendo..." : (downloadInfo?.apkExists ? "Actualizar APK" : "Subir APK")}
+                      </span>
+                    </Button>
+                  </label>
+                </div>
               </CardContent>
             </Card>
 
