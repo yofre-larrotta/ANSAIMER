@@ -974,14 +974,22 @@ export async function registerRoutes(
         apkExists = apkInfo.exists;
         fileSize = apkInfo.size;
       } catch (objError) {
-        // Fallback to filesystem (for development)
-        const fs = await import('fs');
-        const path = await import('path');
-        const apkPath = path.join(process.cwd(), 'public', 'downloads', 'careguard.apk');
-        apkExists = fs.existsSync(apkPath);
-        if (apkExists) {
-          const stats = fs.statSync(apkPath);
-          fileSize = stats.size;
+        // Object Storage not available
+      }
+      
+      // If not found in Object Storage, check filesystem
+      if (!apkExists) {
+        try {
+          const fs = await import('fs');
+          const path = await import('path');
+          const apkPath = path.join(process.cwd(), 'public', 'downloads', 'careguard.apk');
+          apkExists = fs.existsSync(apkPath);
+          if (apkExists) {
+            const stats = fs.statSync(apkPath);
+            fileSize = stats.size;
+          }
+        } catch (fsError) {
+          console.log("Filesystem check failed:", fsError);
         }
       }
       
