@@ -5,6 +5,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import Dashboard from "@/pages/dashboard";
 import PairingPage from "@/pages/pairing";
+import PairDevicePage from "@/pages/pair-device";
 import GalleryPage from "@/pages/gallery";
 import StreamPage from "@/pages/stream";
 import DownloadPage from "@/pages/download";
@@ -15,6 +16,7 @@ function Router() {
     <Switch>
       <Route path="/" component={Dashboard} />
       <Route path="/pairing" component={PairingPage} />
+      <Route path="/pair/:token" component={PairDevicePage} />
       <Route path="/gallery/:deviceId" component={GalleryPage} />
       <Route path="/stream/:deviceId" component={StreamPage} />
       <Route path="/download" component={DownloadPage} />
