@@ -31,13 +31,13 @@ class StreamingManager(
 ) {
     companion object {
         private const val TAG = "StreamingManager"
-        private const val FRAME_INTERVAL_MS = 66L  // ~15 FPS for smoother video
-        private const val JPEG_QUALITY = 50  // Better quality
-        private const val CAMERA_WIDTH = 640
-        private const val CAMERA_HEIGHT = 480
-        private const val SCREEN_WIDTH = 720
-        private const val SCREEN_HEIGHT = 1280
-        private const val MAX_FRAME_SIZE_BYTES = 150_000  // Allow larger frames
+        private const val FRAME_INTERVAL_MS = 50L  // 20 FPS target
+        private const val JPEG_QUALITY = 35  // Lower quality = faster transmission
+        private const val CAMERA_WIDTH = 480
+        private const val CAMERA_HEIGHT = 360
+        private const val SCREEN_WIDTH = 480
+        private const val SCREEN_HEIGHT = 854  // 16:9 aspect ratio
+        private const val MAX_FRAME_SIZE_BYTES = 50_000  // Smaller frames = faster
     }
     
     private var currentSessionId: String? = null
@@ -141,11 +141,8 @@ class StreamingManager(
                 
                 val image = reader.acquireLatestImage() ?: return@setOnImageAvailableListener
                 try {
-                    val bitmap = yuvToBitmap(image)
-                    if (bitmap != null) {
-                        sendBitmapFrame(bitmap)
-                        bitmap.recycle()
-                    }
+                    // yuvToBitmap now sends the frame directly (optimized path)
+                    yuvToBitmap(image)
                 } catch (e: Exception) {
                     Log.e(TAG, "Error processing camera frame", e)
                 } finally {
@@ -306,11 +303,32 @@ class StreamingManager(
                 out
             )
             
-            val imageBytes = out.toByteArray()
-            android.graphics.BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+            // Send JPEG bytes directly without decoding to Bitmap (skip double compression)
+            val jpegBytes = out.toByteArray()
+            sendJpegFrame(jpegBytes)
+            return null // No bitmap needed
         } catch (e: Exception) {
             Log.e(TAG, "Error converting YUV to bitmap", e)
             null
+        }
+    }
+    
+    private fun sendJpegFrame(bytes: ByteArray) {
+        if (!isStreaming.get() || currentSessionId == null) return
+        
+        try {
+            // Skip frame if too large (backpressure)
+            if (bytes.size > MAX_FRAME_SIZE_BYTES * 2) {
+                Log.w(TAG, "Frame too large (${bytes.size} bytes), skipping")
+                return
+            }
+            
+            val base64Frame = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            webSocketManager.sendStreamFrame(currentSessionId!!, base64Frame, currentStreamType ?: "camera")
+            lastFrameTime.set(System.currentTimeMillis())
+            
+        } catch (e: Exception) {
+            Log.e(TAG, "Error sending frame", e)
         }
     }
     
@@ -320,26 +338,10 @@ class StreamingManager(
         try {
             val outputStream = ByteArrayOutputStream()
             bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, outputStream)
+            val bytes = outputStream.toByteArray()
             
-            var bytes = outputStream.toByteArray()
-            
-            if (bytes.size > MAX_FRAME_SIZE_BYTES) {
-                val scaledBitmap = Bitmap.createScaledBitmap(
-                    bitmap,
-                    bitmap.width / 2,
-                    bitmap.height / 2,
-                    true
-                )
-                outputStream.reset()
-                scaledBitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, outputStream)
-                bytes = outputStream.toByteArray()
-                scaledBitmap.recycle()
-            }
-            
-            val base64Frame = Base64.encodeToString(bytes, Base64.NO_WRAP)
-            
-            webSocketManager.sendStreamFrame(currentSessionId!!, base64Frame, currentStreamType ?: "camera")
-            lastFrameTime.set(System.currentTimeMillis())
+            // Use the optimized send function
+            sendJpegFrame(bytes)
             
         } catch (e: Exception) {
             Log.e(TAG, "Error sending frame", e)
