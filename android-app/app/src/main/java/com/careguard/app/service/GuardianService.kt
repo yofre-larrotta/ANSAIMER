@@ -193,7 +193,10 @@ class GuardianService : Service() {
             scope.launch {
                 Log.d(TAG, "Stream start requested: type=$streamType, sessionId=$sessionId, camera=$cameraFacing")
                 when (streamType) {
-                    "camera" -> streamingManager.startCameraStream(sessionId, cameraFacing)
+                    "camera" -> {
+                        streamingManager.startCameraStream(sessionId, cameraFacing)
+                        webRTCManager.startMicrophoneStream(sessionId)
+                    }
                     "screen" -> {
                         screenCaptureData?.let { data ->
                             if (screenCaptureResultCode != 0) {

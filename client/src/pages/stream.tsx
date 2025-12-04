@@ -521,13 +521,18 @@ export default function StreamPage() {
                       <audio ref={audioRef} autoPlay playsInline />
                     </div>
                   ) : frameData ? (
-                    <img 
-                      ref={imageRef}
-                      src={`data:image/jpeg;base64,${frameData}`}
-                      alt="Stream"
-                      className="w-full h-full object-contain"
-                      style={{ imageRendering: 'auto' }}
-                    />
+                    <>
+                      <img 
+                        ref={imageRef}
+                        src={`data:image/jpeg;base64,${frameData}`}
+                        alt="Stream"
+                        className="w-full h-full object-contain"
+                        style={{ imageRendering: 'auto' }}
+                      />
+                      {activeStream === 'camera' && (
+                        <audio ref={audioRef} autoPlay playsInline className="hidden" />
+                      )}
+                    </>
                   ) : (
                     <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-gray-900 to-black">
                       <div className="text-center">
@@ -579,7 +584,7 @@ export default function StreamPage() {
                           </Button>
                         )}
                         
-                        {activeStream === 'microphone' && (
+                        {(activeStream === 'microphone' || activeStream === 'camera') && (
                           <div className="flex items-center gap-2">
                             <Button
                               variant="ghost"
@@ -597,6 +602,12 @@ export default function StreamPage() {
                               step={1}
                               className="w-24"
                             />
+                            {audioActive && (
+                              <Badge variant="outline" className="text-xs text-green-400 border-green-400">
+                                <Mic className="h-3 w-3 mr-1" />
+                                Audio
+                              </Badge>
+                            )}
                           </div>
                         )}
                       </div>
