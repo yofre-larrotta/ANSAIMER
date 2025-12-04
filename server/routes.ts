@@ -354,6 +354,18 @@ export async function registerRoutes(
           const currentDeviceId = message.deviceId || deviceId;
           if (!currentDeviceId) return;
           
+          // Check if device exists in database
+          const existingDevice = await storage.getDevice(currentDeviceId);
+          if (!existingDevice) {
+            // Device was deleted or doesn't exist - tell app to re-pair
+            ws.send(JSON.stringify({
+              tipo: "error",
+              code: "DEVICE_NOT_FOUND",
+              message: "Dispositivo no registrado. Por favor, vincule de nuevo."
+            }));
+            return;
+          }
+          
           // Store deviceId for future messages if not already set
           if (!deviceId) {
             deviceId = currentDeviceId;
