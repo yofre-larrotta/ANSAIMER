@@ -86,38 +86,17 @@ class GuardianService : Service() {
     }
     
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        Log.d(TAG, "Service started")
+        Log.d(TAG, "Service started on Android ${Build.VERSION.SDK_INT}")
         
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                startForeground(
-                    CareGuardApp.NOTIFICATION_ID,
-                    createNotification(),
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                )
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                startForeground(
-                    CareGuardApp.NOTIFICATION_ID,
-                    createNotification(),
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                )
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    CareGuardApp.NOTIFICATION_ID,
-                    createNotification(),
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                )
-            } else {
-                startForeground(CareGuardApp.NOTIFICATION_ID, createNotification())
-            }
+            startForegroundSafely()
         } catch (e: Exception) {
             Log.e(TAG, "Error starting foreground service", e)
-            startForeground(CareGuardApp.NOTIFICATION_ID, createNotification())
+            try {
+                startForeground(CareGuardApp.NOTIFICATION_ID, createNotification())
+            } catch (e2: Exception) {
+                Log.e(TAG, "Fallback foreground also failed", e2)
+            }
         }
         
         connectToServer()
@@ -125,6 +104,48 @@ class GuardianService : Service() {
         startDeviceInfoUpdates()
         
         return START_STICKY
+    }
+    
+    private fun startForegroundSafely() {
+        val notification = createNotification()
+        
+        when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
+                try {
+                    startForeground(
+                        CareGuardApp.NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    )
+                    Log.d(TAG, "Started foreground with SPECIAL_USE type for Android 14+")
+                } catch (e: Exception) {
+                    Log.e(TAG, "SPECIAL_USE failed, trying basic foreground", e)
+                    startForeground(CareGuardApp.NOTIFICATION_ID, notification)
+                }
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
+                startForeground(
+                    CareGuardApp.NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                )
+                Log.d(TAG, "Started foreground with multiple types for Android 11+")
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
+                startForeground(
+                    CareGuardApp.NOTIFICATION_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                )
+                Log.d(TAG, "Started foreground with MEDIA_PROJECTION type for Android 10+")
+            }
+            else -> {
+                startForeground(CareGuardApp.NOTIFICATION_ID, notification)
+                Log.d(TAG, "Started basic foreground for older Android")
+            }
+        }
     }
     
     override fun onBind(intent: Intent?): IBinder = binder

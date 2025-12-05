@@ -1,0 +1,4 @@
+#!/bin/bash
+echo "Gradle wrapper not available. The APK must be built on a machine with Android SDK."
+echo "Copy the android-app folder to Android Studio and build there."
+exit 1

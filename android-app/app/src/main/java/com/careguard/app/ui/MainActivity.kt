@@ -353,16 +353,24 @@ class MainActivity : AppCompatActivity() {
     
     private fun startService() {
         try {
-            Log.d(TAG, "Starting GuardianService")
+            Log.d(TAG, "Starting GuardianService on Android ${Build.VERSION.SDK_INT}")
+            
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) 
+                    != PackageManager.PERMISSION_GRANTED) {
+                    Log.w(TAG, "POST_NOTIFICATIONS permission not granted on Android 13+")
+                }
+            }
+            
             GuardianService.start(this)
             bindService(
                 Intent(this, GuardianService::class.java),
                 serviceConnection,
                 Context.BIND_AUTO_CREATE
             )
-            Log.d(TAG, "Service binding initiated")
+            Log.d(TAG, "Service binding initiated successfully")
         } catch (e: Exception) {
-            Log.e(TAG, "Error starting service", e)
+            Log.e(TAG, "Error starting service: ${e.javaClass.simpleName} - ${e.message}", e)
             Toast.makeText(this, "Error al iniciar servicio: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
