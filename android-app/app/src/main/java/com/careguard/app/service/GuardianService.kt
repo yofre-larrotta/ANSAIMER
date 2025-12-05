@@ -109,58 +109,22 @@ class GuardianService : Service() {
     private fun startForegroundSafely() {
         val notification = createNotification()
         
-        when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
-                // Android 14+ requires explicit foreground service types for camera/mic access
-                try {
-                    startForeground(
-                        CareGuardApp.NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                    )
-                    Log.d(TAG, "Started foreground with CAMERA+MIC+PROJECTION+SPECIAL_USE for Android 14+")
-                } catch (e: Exception) {
-                    Log.e(TAG, "Combined types failed, trying without SPECIAL_USE", e)
-                    try {
-                        startForeground(
-                            CareGuardApp.NOTIFICATION_ID,
-                            notification,
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                        )
-                        Log.d(TAG, "Started foreground with CAMERA+MIC+PROJECTION for Android 14+")
-                    } catch (e2: Exception) {
-                        Log.e(TAG, "All type combinations failed, using basic foreground", e2)
-                        startForeground(CareGuardApp.NOTIFICATION_ID, notification)
-                    }
-                }
-            }
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
-                startForeground(
-                    CareGuardApp.NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                )
-                Log.d(TAG, "Started foreground with multiple types for Android 11+")
-            }
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> {
-                startForeground(
-                    CareGuardApp.NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-                )
-                Log.d(TAG, "Started foreground with MEDIA_PROJECTION type for Android 10+")
-            }
-            else -> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // Android 10+ requires explicit foreground service types
+            val serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            
+            try {
+                startForeground(CareGuardApp.NOTIFICATION_ID, notification, serviceTypes)
+                Log.d(TAG, "Started foreground with CAMERA+MIC+PROJECTION types")
+            } catch (e: Exception) {
+                Log.e(TAG, "Foreground with types failed, using basic", e)
                 startForeground(CareGuardApp.NOTIFICATION_ID, notification)
-                Log.d(TAG, "Started basic foreground for older Android")
             }
+        } else {
+            startForeground(CareGuardApp.NOTIFICATION_ID, notification)
+            Log.d(TAG, "Started basic foreground for older Android")
         }
     }
     

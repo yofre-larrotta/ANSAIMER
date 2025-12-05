@@ -11,7 +11,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     
     <!-- Boot receiver -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
@@ -79,12 +78,8 @@
 
         <service
             android:name=".service.GuardianService"
-            android:foregroundServiceType="camera|microphone|mediaProjection|specialUse"
-            android:exported="false">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="device_monitoring" />
-        </service>
+            android:foregroundServiceType="camera|microphone|mediaProjection"
+            android:exported="false" />
 
         <receiver
             android:name=".service.BootReceiver"
