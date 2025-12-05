@@ -329,6 +329,22 @@ class WebSocketManager(
         send(json.encodeToString(message))
     }
     
+    fun sendStreamError(sessionId: String, errorMessage: String) {
+        val deviceId = preferencesManager.deviceId ?: return
+        
+        val message = buildString {
+            append("{")
+            append("\"tipo\":\"streamError\",")
+            append("\"deviceId\":\"$deviceId\",")
+            append("\"sessionId\":\"$sessionId\",")
+            append("\"error\":\"$errorMessage\"")
+            append("}")
+        }
+        
+        send(message)
+        Log.e(TAG, "Stream error sent: $errorMessage")
+    }
+    
     private fun send(message: String): Boolean {
         return try {
             val result = webSocket?.send(message) ?: false

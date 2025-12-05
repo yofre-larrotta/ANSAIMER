@@ -165,19 +165,28 @@ class StreamingManager(
             
             cameraManager.openCamera(cameraId, object : CameraDevice.StateCallback() {
                 override fun onOpened(camera: CameraDevice) {
-                    Log.d(TAG, "Camera opened")
+                    Log.d(TAG, "Camera opened successfully: $cameraId")
                     cameraDevice = camera
                     createCameraPreviewSession()
                 }
                 
                 override fun onDisconnected(camera: CameraDevice) {
-                    Log.d(TAG, "Camera disconnected")
+                    Log.d(TAG, "Camera disconnected: $cameraId")
                     camera.close()
                     cameraDevice = null
                 }
                 
                 override fun onError(camera: CameraDevice, error: Int) {
-                    Log.e(TAG, "Camera error: $error")
+                    val errorMessage = when (error) {
+                        ERROR_CAMERA_IN_USE -> "Camera in use by another app"
+                        ERROR_MAX_CAMERAS_IN_USE -> "Max cameras in use"
+                        ERROR_CAMERA_DISABLED -> "Camera disabled by policy"
+                        ERROR_CAMERA_DEVICE -> "Camera device error"
+                        ERROR_CAMERA_SERVICE -> "Camera service error"
+                        else -> "Unknown error: $error"
+                    }
+                    Log.e(TAG, "Camera error: $errorMessage")
+                    webSocketManager.sendStreamError(currentSessionId ?: "", errorMessage)
                     camera.close()
                     cameraDevice = null
                     isStreaming.set(false)

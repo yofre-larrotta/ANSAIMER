@@ -64,12 +64,17 @@ export default function StreamPage() {
   const connectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const frameBufferRef = useRef<string | null>(null);
+  const activeStreamRef = useRef<StreamType | null>(null);
   const { toast } = useToast();
   
-  // Keep ref in sync with state
+  // Keep refs in sync with state
   useEffect(() => {
     connectionStatusRef.current = connectionStatus;
   }, [connectionStatus]);
+  
+  useEffect(() => {
+    activeStreamRef.current = activeStream;
+  }, [activeStream]);
   
   const { isConnected: wsConnected, startStreaming, stopStreaming, switchCamera, wsRef, socketVersion } = useWebSocket(deviceId);
 
@@ -225,7 +230,17 @@ export default function StreamPage() {
         }
         
         if (message.tipo === "streamFrame") {
-          if (message.sessionId === currentSessionIdRef.current) {
+          // Accept frames if sessionId matches OR if device matches and we're in streaming mode
+          const deviceMatch = message.deviceId === deviceId;
+          const sessionMatch = message.sessionId === currentSessionIdRef.current;
+          
+          if (deviceMatch && (sessionMatch || activeStreamRef.current !== null)) {
+            // Update sessionId if we receive frames with a different sessionId
+            if (!sessionMatch && message.sessionId) {
+              currentSessionIdRef.current = message.sessionId;
+              setCurrentSessionId(message.sessionId);
+            }
+            
             // Direct DOM update for better performance (skip React render cycle)
             if (imageRef.current) {
               imageRef.current.src = `data:image/jpeg;base64,${message.frameData}`;
@@ -233,6 +248,11 @@ export default function StreamPage() {
             frameBufferRef.current = message.frameData;
             setFrameData(message.frameData);
             setLastFrameTime(Date.now());
+            
+            // Mark as connected if we're receiving frames
+            if (connectionStatusRef.current !== 'connected') {
+              setConnectionStatus('connected');
+            }
           }
         }
         

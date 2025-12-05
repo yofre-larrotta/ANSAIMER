@@ -111,16 +111,32 @@ class GuardianService : Service() {
         
         when {
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
+                // Android 14+ requires explicit foreground service types for camera/mic access
                 try {
                     startForeground(
                         CareGuardApp.NOTIFICATION_ID,
                         notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or
                         ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
                     )
-                    Log.d(TAG, "Started foreground with SPECIAL_USE type for Android 14+")
+                    Log.d(TAG, "Started foreground with CAMERA+MIC+PROJECTION+SPECIAL_USE for Android 14+")
                 } catch (e: Exception) {
-                    Log.e(TAG, "SPECIAL_USE failed, trying basic foreground", e)
-                    startForeground(CareGuardApp.NOTIFICATION_ID, notification)
+                    Log.e(TAG, "Combined types failed, trying without SPECIAL_USE", e)
+                    try {
+                        startForeground(
+                            CareGuardApp.NOTIFICATION_ID,
+                            notification,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                        )
+                        Log.d(TAG, "Started foreground with CAMERA+MIC+PROJECTION for Android 14+")
+                    } catch (e2: Exception) {
+                        Log.e(TAG, "All type combinations failed, using basic foreground", e2)
+                        startForeground(CareGuardApp.NOTIFICATION_ID, notification)
+                    }
                 }
             }
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
