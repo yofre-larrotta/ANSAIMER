@@ -293,23 +293,31 @@ class MainActivity : AppCompatActivity() {
     }
     
     private fun handleDeepLink(intent: Intent) {
-        val extraServerUrl = intent.getStringExtra("serverUrl")
-        val extraToken = intent.getStringExtra("token")
-        if (extraServerUrl != null && extraToken != null) {
-            Log.d(TAG, "Pairing via Intent extras: token=$extraToken, server=$extraServerUrl")
-            pairDevice(extraToken, extraServerUrl)
-            return
-        }
-        
-        val data: Uri? = intent.data
-        if (data != null && data.path?.startsWith("/pair/") == true) {
-            val token = data.lastPathSegment
-            val serverUrl = "${data.scheme}://${data.host}"
-            
-            if (token != null) {
-                Log.d(TAG, "Pairing via deep link: token=$token, server=$serverUrl")
-                pairDevice(token, serverUrl)
+        try {
+            val extraServerUrl = intent.getStringExtra("serverUrl")
+            val extraToken = intent.getStringExtra("token")
+            if (extraServerUrl != null && extraToken != null) {
+                Log.d(TAG, "Pairing via Intent extras: token=$extraToken, server=$extraServerUrl")
+                pairDevice(extraToken, extraServerUrl)
+                return
             }
+            
+            val data: Uri? = intent.data
+            if (data != null && data.path?.startsWith("/pair/") == true) {
+                val token = data.lastPathSegment
+                val scheme = data.scheme ?: "https"
+                val host = data.host ?: return
+                val port = if (data.port > 0 && data.port != 443 && data.port != 80) ":${data.port}" else ""
+                val serverUrl = "$scheme://$host$port"
+                
+                if (!token.isNullOrEmpty()) {
+                    Log.d(TAG, "Pairing via deep link: token=$token, server=$serverUrl")
+                    pairDevice(token, serverUrl)
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error handling deep link", e)
+            Toast.makeText(this, "Error al vincular: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
     
@@ -321,28 +329,42 @@ class MainActivity : AppCompatActivity() {
     }
     
     fun pairDevice(token: String, serverUrl: String) {
-        preferencesManager.pairingToken = token
-        preferencesManager.serverUrl = serverUrl
-        preferencesManager.deviceId = java.util.UUID.randomUUID().toString()
-        preferencesManager.isPaired = true
-        
-        if (arePermissionsGranted()) {
-            startService()
-        } else {
-            requestAllPermissionsUpfront()
+        try {
+            Log.d(TAG, "Starting pairing process with token=$token, server=$serverUrl")
+            preferencesManager.pairingToken = token
+            preferencesManager.serverUrl = serverUrl
+            preferencesManager.deviceId = java.util.UUID.randomUUID().toString()
+            preferencesManager.isPaired = true
+            Log.d(TAG, "Preferences saved, deviceId=${preferencesManager.deviceId}")
+            
+            if (arePermissionsGranted()) {
+                startService()
+            } else {
+                requestAllPermissionsUpfront()
+            }
+            
+            updateUI()
+            Toast.makeText(this, "Dispositivo vinculado correctamente", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error pairing device", e)
+            Toast.makeText(this, "Error al vincular: ${e.message}", Toast.LENGTH_LONG).show()
         }
-        
-        updateUI()
-        Toast.makeText(this, "Device paired successfully!", Toast.LENGTH_SHORT).show()
     }
     
     private fun startService() {
-        GuardianService.start(this)
-        bindService(
-            Intent(this, GuardianService::class.java),
-            serviceConnection,
-            Context.BIND_AUTO_CREATE
-        )
+        try {
+            Log.d(TAG, "Starting GuardianService")
+            GuardianService.start(this)
+            bindService(
+                Intent(this, GuardianService::class.java),
+                serviceConnection,
+                Context.BIND_AUTO_CREATE
+            )
+            Log.d(TAG, "Service binding initiated")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error starting service", e)
+            Toast.makeText(this, "Error al iniciar servicio: ${e.message}", Toast.LENGTH_LONG).show()
+        }
     }
     
     private fun disconnect() {
