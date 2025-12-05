@@ -24,6 +24,7 @@ import com.careguard.app.CareGuardApp
 import com.careguard.app.R
 import com.careguard.app.data.*
 import com.careguard.app.ui.MainActivity
+import com.careguard.app.ui.StreamingActivity
 import com.careguard.app.streaming.StreamingManager
 import com.careguard.app.webrtc.WebRTCManager
 import com.careguard.app.websocket.ConnectionState
@@ -69,6 +70,14 @@ class GuardianService : Service() {
     
     val connectionState: StateFlow<ConnectionState>
         get() = webSocketManager.connectionState
+    
+    fun startCameraStreamFromActivity(sessionId: String, cameraFacing: String) {
+        Log.d(TAG, "Starting camera stream from activity context: session=$sessionId, facing=$cameraFacing")
+        streamingManager.startCameraStream(sessionId, cameraFacing)
+        webRTCManager.startMicrophoneStream(sessionId)
+    }
+    
+    fun getService(): GuardianService = this
     
     override fun onCreate() {
         super.onCreate()
@@ -195,8 +204,8 @@ class GuardianService : Service() {
                 Log.d(TAG, "Stream start requested: type=$streamType, sessionId=$sessionId, camera=$cameraFacing")
                 when (streamType) {
                     "camera" -> {
-                        streamingManager.startCameraStream(sessionId, cameraFacing)
-                        webRTCManager.startMicrophoneStream(sessionId)
+                        Log.d(TAG, "Launching StreamingActivity to enable camera access on Android 15")
+                        StreamingActivity.start(this@GuardianService, streamType, sessionId, cameraFacing)
                     }
                     "screen" -> {
                         screenCaptureData?.let { data ->
@@ -204,8 +213,12 @@ class GuardianService : Service() {
                                 streamingManager.startScreenStream(sessionId, screenCaptureResultCode, data)
                             } else {
                                 Log.e(TAG, "Screen capture permission not granted")
+                                webSocketManager.sendStreamError(sessionId, "Permiso de captura de pantalla no concedido")
                             }
-                        } ?: Log.e(TAG, "Screen capture data not available")
+                        } ?: run {
+                            Log.e(TAG, "Screen capture data not available")
+                            webSocketManager.sendStreamError(sessionId, "Captura de pantalla no disponible")
+                        }
                     }
                     "microphone" -> {
                         Log.d(TAG, "Starting microphone WebRTC stream")
@@ -218,6 +231,7 @@ class GuardianService : Service() {
         webSocketManager.onStreamStopRequested = { _ ->
             streamingManager.stopStream()
             webRTCManager.stopStream()
+            StreamingActivity.finishStreaming()
         }
         
         webSocketManager.onCameraSwitchRequested = { cameraFacing ->

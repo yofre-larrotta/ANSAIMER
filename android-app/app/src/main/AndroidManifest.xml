@@ -75,6 +75,14 @@
             android:exported="false"
             android:theme="@style/Theme.CareGuard" />
         
+        <activity
+            android:name=".ui.StreamingActivity"
+            android:exported="false"
+            android:theme="@style/Theme.CareGuard.Transparent"
+            android:launchMode="singleTask"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:noHistory="true" />
 
         <service
             android:name=".service.GuardianService"
