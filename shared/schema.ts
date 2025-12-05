@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, serial, timestamp, boolean, jsonb, integer } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, serial, timestamp, boolean, jsonb, integer, unique } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -31,7 +31,9 @@ export const apps = pgTable("apps", {
   isHidden: boolean("is_hidden").notNull().default(false),
   notificationsEnabled: boolean("notifications_enabled").notNull().default(true),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-});
+}, (table) => ({
+  devicePackageUnique: unique().on(table.deviceId, table.packageName),
+}));
 
 export const activityLogs = pgTable("activity_logs", {
   id: serial("id").primaryKey(),
