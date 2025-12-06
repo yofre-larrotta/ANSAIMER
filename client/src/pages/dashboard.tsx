@@ -95,9 +95,15 @@ export default function Dashboard() {
   });
 
   // Merge devices: prefer WebSocket data, fallback to REST
+  // IMPORTANT: Sort devices by createdAt to maintain stable order
   const devices = useMemo(() => {
-    if (wsDevices.length > 0) return wsDevices;
-    return fetchedDevices;
+    const rawDevices = wsDevices.length > 0 ? wsDevices : fetchedDevices;
+    // Sort by createdAt (oldest first) to maintain consistent order
+    return [...rawDevices].sort((a, b) => {
+      const dateA = new Date(a.createdAt).getTime();
+      const dateB = new Date(b.createdAt).getTime();
+      return dateA - dateB;
+    });
   }, [wsDevices, fetchedDevices]);
 
   // Auto-select first connected device ONLY on initial load
