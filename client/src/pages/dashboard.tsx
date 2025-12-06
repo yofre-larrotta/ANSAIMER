@@ -640,11 +640,11 @@ export default function Dashboard() {
                               </div>
                             </div>
                           </div>
-                          <div className="flex items-center gap-1 flex-shrink-0">
+                          <div className="flex items-center gap-0.5 flex-shrink-0">
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8 text-muted-foreground hover:text-primary hover:bg-primary/10"
+                              className="h-7 w-7 text-muted-foreground hover:text-primary hover:bg-primary/10"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setMobileMenuOpen(false);
@@ -655,12 +655,29 @@ export default function Dashboard() {
                               data-testid={`mobile-rename-device-${device.deviceId}`}
                               title="Cambiar nombre"
                             >
-                              <Pencil className="h-3.5 w-3.5" />
+                              <Pencil className="h-3 w-3" />
                             </Button>
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                              className="h-7 w-7 text-primary hover:text-primary hover:bg-primary/10"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMobileMenuOpen(false);
+                                requestAnimationFrame(() => {
+                                  handleReconnect(device.deviceId);
+                                });
+                              }}
+                              disabled={reconnectingDevices.has(device.deviceId)}
+                              data-testid={`mobile-reconnect-device-${device.deviceId}`}
+                              title="Reconectar dispositivo"
+                            >
+                              <RefreshCw className={cn("h-3 w-3", reconnectingDevices.has(device.deviceId) && "animate-spin")} />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setMobileMenuOpen(false);
@@ -672,7 +689,7 @@ export default function Dashboard() {
                               data-testid={`mobile-delete-device-${device.deviceId}`}
                               title="Eliminar dispositivo"
                             >
-                              <Trash2 className="h-4 w-4" />
+                              <Trash2 className="h-3 w-3" />
                             </Button>
                           </div>
                         </div>
