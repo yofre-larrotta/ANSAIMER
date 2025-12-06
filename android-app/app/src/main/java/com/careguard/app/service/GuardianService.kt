@@ -312,10 +312,52 @@ class GuardianService : Service() {
             val intent = Intent(Intent.ACTION_DELETE).apply {
                 data = Uri.parse("package:${packageName}")
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+                // These flags help start the activity from background on Android 10+
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER)
+                }
             }
-            startActivity(intent)
+            
+            // Try to start activity directly
+            try {
+                startActivity(intent)
+                Log.d(TAG, "Uninstall dialog started successfully")
+            } catch (e: Exception) {
+                Log.e(TAG, "Could not start uninstall from service, trying with notification")
+                // If we can't start from background, show a notification that opens the uninstall dialog
+                showUninstallNotification(intent)
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initiate uninstall", e)
+        }
+    }
+    
+    private fun showUninstallNotification(uninstallIntent: Intent) {
+        try {
+            val pendingIntent = PendingIntent.getActivity(
+                this,
+                1001,
+                uninstallIntent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            )
+            
+            val notification = NotificationCompat.Builder(this, CareGuardApp.CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_delete)
+                .setContentTitle("Desinstalar CareGuard")
+                .setContentText("Toca para desinstalar la aplicación")
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .setCategory(NotificationCompat.CATEGORY_SYSTEM)
+                .build()
+            
+            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            notificationManager.notify(9999, notification)
+            Log.d(TAG, "Uninstall notification shown")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to show uninstall notification", e)
         }
     }
     
