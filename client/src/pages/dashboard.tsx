@@ -92,11 +92,28 @@ export default function Dashboard() {
     return fetchedDevices;
   }, [wsDevices, fetchedDevices]);
 
-  // Auto-select first connected device
+  // Auto-select first connected device ONLY on initial load
+  const [hasAutoSelected, setHasAutoSelected] = useState(false);
+  
   useEffect(() => {
-    if (!selectedDeviceId && devices.length > 0) {
+    // Only auto-select once, on initial load when no device is selected
+    if (!hasAutoSelected && !selectedDeviceId && devices.length > 0) {
       const connectedDevice = devices.find(d => d.isConnected);
-      setSelectedDeviceId(connectedDevice?.deviceId || devices[0].deviceId);
+      const deviceToSelect = connectedDevice?.deviceId || devices[0].deviceId;
+      setSelectedDeviceId(deviceToSelect);
+      setHasAutoSelected(true);
+    }
+  }, [devices, selectedDeviceId, hasAutoSelected]);
+  
+  // Verify selected device still exists (handle device deletion)
+  useEffect(() => {
+    if (selectedDeviceId && devices.length > 0) {
+      const deviceExists = devices.some(d => d.deviceId === selectedDeviceId);
+      if (!deviceExists) {
+        // Device was deleted, select another one
+        const connectedDevice = devices.find(d => d.isConnected);
+        setSelectedDeviceId(connectedDevice?.deviceId || devices[0].deviceId);
+      }
     }
   }, [devices, selectedDeviceId]);
 
