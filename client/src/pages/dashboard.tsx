@@ -599,42 +599,81 @@ export default function Dashboard() {
                       {devices.map((device) => (
                         <div
                           key={device.deviceId}
-                          role="button"
-                          tabIndex={0}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              setMobileMenuOpen(false);
-                              requestAnimationFrame(() => {
-                                setSelectedDeviceId(device.deviceId);
-                              });
-                            }
-                          }}
-                          onClick={() => {
-                            setMobileMenuOpen(false);
-                            requestAnimationFrame(() => {
-                              setSelectedDeviceId(device.deviceId);
-                            });
-                          }}
                           className={cn(
-                            "w-full flex items-center gap-3 p-3 rounded-lg transition-all text-left cursor-pointer",
+                            "w-full flex items-center gap-3 p-3 rounded-lg transition-all",
                             selectedDeviceId === device.deviceId
                               ? "bg-primary/10 border border-primary/20"
                               : "hover:bg-muted"
                           )}
                           data-testid={`mobile-device-${device.deviceId}`}
                         >
-                          <div className={cn(
-                            "w-3 h-3 rounded-full flex-shrink-0",
-                            device.isConnected ? "bg-green-500 animate-pulse" : "bg-red-500"
-                          )} />
-                          <div className="flex-1 min-w-0">
-                            <div className="font-medium text-sm truncate">{device.deviceName}</div>
-                            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                              {getBatteryIcon(device.batteryLevel)}
-                              <span>{device.batteryLevel !== null ? `${device.batteryLevel}%` : '--'}</span>
-                              <span>•</span>
-                              <span>{device.isConnected ? 'Online' : 'Offline'}</span>
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                setMobileMenuOpen(false);
+                                requestAnimationFrame(() => {
+                                  setSelectedDeviceId(device.deviceId);
+                                });
+                              }
+                            }}
+                            onClick={() => {
+                              setMobileMenuOpen(false);
+                              requestAnimationFrame(() => {
+                                setSelectedDeviceId(device.deviceId);
+                              });
+                            }}
+                            className="flex items-center gap-3 flex-1 min-w-0 cursor-pointer"
+                          >
+                            <div className={cn(
+                              "w-3 h-3 rounded-full flex-shrink-0",
+                              device.isConnected ? "bg-green-500 animate-pulse" : "bg-red-500"
+                            )} />
+                            <div className="flex-1 min-w-0">
+                              <div className="font-medium text-sm truncate">{device.deviceName}</div>
+                              <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                {getBatteryIcon(device.batteryLevel)}
+                                <span>{device.batteryLevel !== null ? `${device.batteryLevel}%` : '--'}</span>
+                                <span>•</span>
+                                <span>{device.isConnected ? 'Online' : 'Offline'}</span>
+                              </div>
                             </div>
+                          </div>
+                          <div className="flex items-center gap-1 flex-shrink-0">
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-muted-foreground hover:text-primary hover:bg-primary/10"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMobileMenuOpen(false);
+                                requestAnimationFrame(() => {
+                                  handleOpenRenameDialog(device, e);
+                                });
+                              }}
+                              data-testid={`mobile-rename-device-${device.deviceId}`}
+                              title="Cambiar nombre"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setMobileMenuOpen(false);
+                                requestAnimationFrame(() => {
+                                  handleDeleteDevice(device.deviceId, device.deviceName);
+                                });
+                              }}
+                              disabled={deleteDeviceMutation.isPending}
+                              data-testid={`mobile-delete-device-${device.deviceId}`}
+                              title="Eliminar dispositivo"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
                           </div>
                         </div>
                       ))}
