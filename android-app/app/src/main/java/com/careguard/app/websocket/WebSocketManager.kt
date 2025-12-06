@@ -348,7 +348,15 @@ class WebSocketManager(
     private fun send(message: String): Boolean {
         return try {
             val result = webSocket?.send(message) ?: false
-            Log.d(TAG, "Sent message: $message, success: $result")
+            // Don't log large messages (frames) to avoid performance issues
+            if (message.length < 500) {
+                Log.d(TAG, "Sent message: $message, success: $result")
+            } else {
+                Log.d(TAG, "Sent large message (${message.length} chars), success: $result")
+            }
+            if (!result) {
+                Log.w(TAG, "WebSocket send returned false - connection may be closed")
+            }
             result
         } catch (e: Exception) {
             Log.e(TAG, "Failed to send message", e)

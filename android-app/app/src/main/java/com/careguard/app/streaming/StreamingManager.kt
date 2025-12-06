@@ -322,8 +322,17 @@ class StreamingManager(
         }
     }
     
+    private var framesSentCount = 0
+    
     private fun sendJpegFrame(bytes: ByteArray) {
-        if (!isStreaming.get() || currentSessionId == null) return
+        if (!isStreaming.get()) {
+            Log.w(TAG, "sendJpegFrame called but not streaming")
+            return
+        }
+        if (currentSessionId == null) {
+            Log.w(TAG, "sendJpegFrame called but sessionId is null")
+            return
+        }
         
         try {
             // Skip frame if too large (backpressure)
@@ -335,6 +344,12 @@ class StreamingManager(
             val base64Frame = Base64.encodeToString(bytes, Base64.NO_WRAP)
             webSocketManager.sendStreamFrame(currentSessionId!!, base64Frame, currentStreamType ?: "camera")
             lastFrameTime.set(System.currentTimeMillis())
+            framesSentCount++
+            
+            // Log every 50 frames for debugging
+            if (framesSentCount % 50 == 0) {
+                Log.d(TAG, "Sent $framesSentCount frames, last frame size: ${bytes.size} bytes")
+            }
             
         } catch (e: Exception) {
             Log.e(TAG, "Error sending frame", e)

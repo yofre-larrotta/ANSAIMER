@@ -121,12 +121,17 @@ class StreamingActivity : AppCompatActivity() {
         
         Log.d(TAG, "Triggering camera start: type=$streamType, session=$sessionId, facing=$cameraFacing")
         
-        guardianService?.startCameraStreamFromActivity(sessionId, cameraFacing)
-        
+        // Small delay to ensure activity is fully in foreground before starting camera
         handler.postDelayed({
-            Log.d(TAG, "Moving activity to background")
-            moveTaskToBack(true)
-        }, 1000)
+            Log.d(TAG, "Now starting camera after foreground delay")
+            guardianService?.startCameraStreamFromActivity(sessionId, cameraFacing)
+            
+            // Move to background after camera has time to initialize and start sending frames
+            handler.postDelayed({
+                Log.d(TAG, "Moving activity to background after camera started")
+                moveTaskToBack(true)
+            }, 3000) // Wait 3 seconds for camera to initialize
+        }, 500) // Wait 500ms for activity to be fully foreground
     }
     
     override fun onDestroy() {
