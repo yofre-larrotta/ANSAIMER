@@ -597,19 +597,26 @@ export default function Dashboard() {
                     </label>
                     <div className="space-y-1">
                       {devices.map((device) => (
-                        <button
+                        <div
                           key={device.deviceId}
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setSelectedDeviceId(device.deviceId);
-                            setTimeout(() => {
+                          role="button"
+                          tabIndex={0}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
                               setMobileMenuOpen(false);
-                            }, 50);
+                              requestAnimationFrame(() => {
+                                setSelectedDeviceId(device.deviceId);
+                              });
+                            }
+                          }}
+                          onClick={() => {
+                            setMobileMenuOpen(false);
+                            requestAnimationFrame(() => {
+                              setSelectedDeviceId(device.deviceId);
+                            });
                           }}
                           className={cn(
-                            "w-full flex items-center gap-3 p-3 rounded-lg transition-all text-left",
+                            "w-full flex items-center gap-3 p-3 rounded-lg transition-all text-left cursor-pointer",
                             selectedDeviceId === device.deviceId
                               ? "bg-primary/10 border border-primary/20"
                               : "hover:bg-muted"
@@ -629,7 +636,7 @@ export default function Dashboard() {
                               <span>{device.isConnected ? 'Online' : 'Offline'}</span>
                             </div>
                           </div>
-                        </button>
+                        </div>
                       ))}
                     </div>
                   </div>
