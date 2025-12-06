@@ -54,6 +54,7 @@ import {
 import {
   Sheet,
   SheetContent,
+  SheetDescription,
   SheetHeader,
   SheetTitle,
   SheetTrigger,
@@ -528,6 +529,9 @@ export default function Dashboard() {
                 <Shield className="h-5 w-5 text-primary" />
                 CareGuard Menu
               </SheetTitle>
+              <SheetDescription className="sr-only">
+                Menú de navegación y selección de dispositivos
+              </SheetDescription>
             </SheetHeader>
             <ScrollArea className="h-[calc(100vh-80px)]">
               <div className="p-4 space-y-4">
@@ -595,9 +599,14 @@ export default function Dashboard() {
                       {devices.map((device) => (
                         <button
                           key={device.deviceId}
-                          onClick={() => {
+                          type="button"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
                             setSelectedDeviceId(device.deviceId);
-                            setMobileMenuOpen(false);
+                            setTimeout(() => {
+                              setMobileMenuOpen(false);
+                            }, 50);
                           }}
                           className={cn(
                             "w-full flex items-center gap-3 p-3 rounded-lg transition-all text-left",
