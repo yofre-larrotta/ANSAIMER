@@ -51,6 +51,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Sheet,
+  SheetContent,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { fetchDevices, fetchApps, fetchLogs, updateApp, deleteDevice, clearLogs, renameDevice } from "@/lib/api";
@@ -63,6 +70,7 @@ export default function Dashboard() {
   const [renameDialogOpen, setRenameDialogOpen] = useState(false);
   const [deviceToRename, setDeviceToRename] = useState<Device | null>(null);
   const [newDeviceName, setNewDeviceName] = useState("");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -494,7 +502,7 @@ export default function Dashboard() {
         </div>
       </aside>
 
-      {/* Mobile Header */}
+      {/* Mobile Header with Drawer */}
       <header className="md:hidden h-16 border-b border-border bg-card flex items-center px-4 justify-between sticky top-0 z-50">
         <div className="flex items-center gap-2">
           <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground">
@@ -502,9 +510,137 @@ export default function Dashboard() {
           </div>
           <span className="font-heading font-bold text-lg text-primary">CareGuard</span>
         </div>
-        <Button size="icon" variant="ghost" data-testid="mobile-menu">
-          <Menu className="h-5 w-5" />
-        </Button>
+        <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
+          <SheetTrigger asChild>
+            <Button size="icon" variant="ghost" data-testid="mobile-menu">
+              <Menu className="h-5 w-5" />
+            </Button>
+          </SheetTrigger>
+          <SheetContent side="right" className="w-80 p-0">
+            <SheetHeader className="p-4 border-b">
+              <SheetTitle className="flex items-center gap-2">
+                <Shield className="h-5 w-5 text-primary" />
+                CareGuard Menu
+              </SheetTitle>
+            </SheetHeader>
+            <ScrollArea className="h-[calc(100vh-80px)]">
+              <div className="p-4 space-y-4">
+                {/* Quick Actions for Mobile */}
+                {selectedDeviceId && isDeviceConnected && (
+                  <div className="space-y-2">
+                    <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                      Acciones Rápidas
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Link href={`/stream/${selectedDeviceId}`} onClick={() => setMobileMenuOpen(false)}>
+                        <Button variant="outline" className="w-full justify-start gap-2 h-12">
+                          <Camera className="h-4 w-4 text-primary" />
+                          <span className="text-sm">Cámara</span>
+                        </Button>
+                      </Link>
+                      <Link href={`/stream/${selectedDeviceId}?type=screen`} onClick={() => setMobileMenuOpen(false)}>
+                        <Button variant="outline" className="w-full justify-start gap-2 h-12">
+                          <Monitor className="h-4 w-4 text-primary" />
+                          <span className="text-sm">Pantalla</span>
+                        </Button>
+                      </Link>
+                      <Link href={`/stream/${selectedDeviceId}?type=microphone`} onClick={() => setMobileMenuOpen(false)}>
+                        <Button variant="outline" className="w-full justify-start gap-2 h-12">
+                          <Mic className="h-4 w-4 text-primary" />
+                          <span className="text-sm">Micrófono</span>
+                        </Button>
+                      </Link>
+                      <Link href={`/gallery/${selectedDeviceId}`} onClick={() => setMobileMenuOpen(false)}>
+                        <Button variant="outline" className="w-full justify-start gap-2 h-12">
+                          <Image className="h-4 w-4 text-primary" />
+                          <span className="text-sm">Galería</span>
+                        </Button>
+                      </Link>
+                    </div>
+                  </div>
+                )}
+
+                {/* Navigation */}
+                <div className="space-y-2">
+                  <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                    Navegación
+                  </label>
+                  <Link href="/pairing" onClick={() => setMobileMenuOpen(false)}>
+                    <Button variant="ghost" className="w-full justify-start gap-2">
+                      <QrCode className="h-4 w-4" />
+                      Agregar Dispositivo
+                    </Button>
+                  </Link>
+                  <Link href="/download" onClick={() => setMobileMenuOpen(false)}>
+                    <Button variant="ghost" className="w-full justify-start gap-2">
+                      <Download className="h-4 w-4" />
+                      Descargar App
+                    </Button>
+                  </Link>
+                </div>
+
+                {/* Device Selection */}
+                {devices.length > 0 && (
+                  <div className="space-y-2">
+                    <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+                      Dispositivos ({devices.length})
+                    </label>
+                    <div className="space-y-1">
+                      {devices.map((device) => (
+                        <button
+                          key={device.deviceId}
+                          onClick={() => {
+                            setSelectedDeviceId(device.deviceId);
+                            setMobileMenuOpen(false);
+                          }}
+                          className={cn(
+                            "w-full flex items-center gap-3 p-3 rounded-lg transition-all text-left",
+                            selectedDeviceId === device.deviceId
+                              ? "bg-primary/10 border border-primary/20"
+                              : "hover:bg-muted"
+                          )}
+                          data-testid={`mobile-device-${device.deviceId}`}
+                        >
+                          <div className={cn(
+                            "w-3 h-3 rounded-full flex-shrink-0",
+                            device.isConnected ? "bg-green-500 animate-pulse" : "bg-red-500"
+                          )} />
+                          <div className="flex-1 min-w-0">
+                            <div className="font-medium text-sm truncate">{device.deviceName}</div>
+                            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                              {getBatteryIcon(device.batteryLevel)}
+                              <span>{device.batteryLevel !== null ? `${device.batteryLevel}%` : '--'}</span>
+                              <span>•</span>
+                              <span>{device.isConnected ? 'Online' : 'Offline'}</span>
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Connection Status */}
+                <div className="pt-4 border-t">
+                  <Card className="bg-primary/5 border-primary/10 shadow-none">
+                    <CardContent className="p-3 flex items-center gap-3">
+                      <div className={cn(
+                        "w-3 h-3 rounded-full",
+                        wsConnected ? "bg-green-500 animate-pulse" : "bg-amber-500"
+                      )} />
+                      <div className="flex flex-col">
+                        <span className="text-xs font-medium text-muted-foreground">WebSocket</span>
+                        <span className={cn("text-sm font-bold", wsConnected ? "text-green-600" : "text-amber-600")}>
+                          {wsConnected ? "Tiempo real" : "Polling"}
+                        </span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </div>
+              </div>
+            </ScrollArea>
+          </SheetContent>
+        </Sheet>
       </header>
 
       {/* Main Content */}
