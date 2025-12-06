@@ -630,22 +630,32 @@ export async function registerRoutes(
       
       if (deviceId) {
         deviceConnections.delete(deviceId);
-        await storage.updateDeviceConnection(deviceId, false);
-        const disconnectLog = await storage.createActivityLog({
-          deviceId,
-          type: "error",
-          message: `Device disconnected: ${deviceId}`,
-        });
         
-        // Notify web panels
-        const devices = await storage.getDevices();
-        broadcastToWebPanels({
-          tipo: "actualizacion",
-          event: "deviceDisconnected",
-          deviceId,
-          devices,
-          newLogs: [disconnectLog],
-        });
+        try {
+          // Check if device still exists before trying to update/log
+          const device = await storage.getDevice(deviceId);
+          if (device) {
+            await storage.updateDeviceConnection(deviceId, false);
+            const disconnectLog = await storage.createActivityLog({
+              deviceId,
+              type: "error",
+              message: `Device disconnected: ${deviceId}`,
+            });
+            
+            // Notify web panels
+            const devices = await storage.getDevices();
+            broadcastToWebPanels({
+              tipo: "actualizacion",
+              event: "deviceDisconnected",
+              deviceId,
+              devices,
+              newLogs: [disconnectLog],
+            });
+          }
+        } catch (error) {
+          // Device may have been deleted, ignore the error
+          log(`Could not log disconnect for ${deviceId}: device may have been deleted`, "websocket");
+        }
         
         log(`Device disconnected: ${deviceId}`, "websocket");
       }
