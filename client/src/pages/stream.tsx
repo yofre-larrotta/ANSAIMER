@@ -297,22 +297,51 @@ export default function StreamPage() {
     };
   }, [socketVersion, deviceId, toast, handleWebRTCOffer, handleWebRTCIceCandidate]);
 
-  // Reset streaming state when WebSocket disconnects
+  // Reset streaming state when WebSocket disconnects - but with a delay to handle brief disconnections
+  const wsDisconnectTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  
   useEffect(() => {
     if (!wsConnected && isStreaming) {
-      setIsStreaming(false);
-      setConnectionStatus('disconnected');
-      setCurrentSessionId(null);
-      setFrameData(null);
-      // Keep activeStream so user can easily retry
+      // Only reset after a brief delay to handle momentary disconnections
+      wsDisconnectTimeoutRef.current = setTimeout(() => {
+        if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+          setIsStreaming(false);
+          setConnectionStatus('disconnected');
+          setCurrentSessionId(null);
+          setFrameData(null);
+          // Keep activeStream so user can easily retry
+        }
+      }, 3000); // 3 second delay before considering truly disconnected
+    } else if (wsConnected && wsDisconnectTimeoutRef.current) {
+      clearTimeout(wsDisconnectTimeoutRef.current);
+      wsDisconnectTimeoutRef.current = null;
     }
-  }, [wsConnected]);
+    
+    return () => {
+      if (wsDisconnectTimeoutRef.current) {
+        clearTimeout(wsDisconnectTimeoutRef.current);
+      }
+    };
+  }, [wsConnected, isStreaming]);
 
+  // Auto-start streaming from URL parameter - but only once
+  const hasAutoStartedRef = useRef(false);
+  
   useEffect(() => {
-    if (initialType && isDeviceOnline && wsConnected && !isStreaming) {
-      handleStartStream(initialType);
+    if (initialType && isDeviceOnline && wsConnected && !isStreaming && !hasAutoStartedRef.current) {
+      hasAutoStartedRef.current = true;
+      // Small delay to ensure WebSocket is fully ready
+      const timer = setTimeout(() => {
+        handleStartStream(initialType);
+      }, 500);
+      return () => clearTimeout(timer);
     }
   }, [initialType, isDeviceOnline, wsConnected]);
+  
+  // Reset autostart flag when device or stream type changes
+  useEffect(() => {
+    hasAutoStartedRef.current = false;
+  }, [deviceId, initialType]);
 
   const handleStartStream = async (type: StreamType, facing?: 'front' | 'back') => {
     if (!wsConnected) {
@@ -434,6 +463,49 @@ export default function StreamPage() {
       }
     };
   }, []);
+
+  // Watchdog: detect when frames stop coming and auto-restart stream
+  const watchdogIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lastFrameTimeRef = useRef<number>(0);
+  
+  useEffect(() => {
+    lastFrameTimeRef.current = lastFrameTime;
+  }, [lastFrameTime]);
+  
+  useEffect(() => {
+    if (isStreaming && activeStream && activeStream !== 'microphone' && wsConnected && isDeviceOnline) {
+      // Check every 5 seconds if we're receiving frames
+      watchdogIntervalRef.current = setInterval(() => {
+        const timeSinceLastFrame = Date.now() - lastFrameTimeRef.current;
+        
+        // If we haven't received a frame in 8 seconds but we're supposed to be streaming
+        if (timeSinceLastFrame > 8000 && lastFrameTimeRef.current > 0) {
+          console.log("Watchdog: No frames received for 8s, attempting restart...");
+          
+          // Auto-restart the stream
+          if (deviceId && activeStreamRef.current) {
+            const streamType = activeStreamRef.current;
+            const facing = streamType === 'camera' ? cameraFacing : undefined;
+            
+            // Clear state and restart
+            setFrameData(null);
+            setCurrentSessionId(null);
+            setConnectionStatus('connecting');
+            
+            startStreaming(deviceId, streamType, facing);
+            lastFrameTimeRef.current = Date.now(); // Reset to prevent spam
+          }
+        }
+      }, 5000);
+      
+      return () => {
+        if (watchdogIntervalRef.current) {
+          clearInterval(watchdogIntervalRef.current);
+          watchdogIntervalRef.current = null;
+        }
+      };
+    }
+  }, [isStreaming, activeStream, wsConnected, isDeviceOnline, deviceId, cameraFacing, startStreaming]);
 
   const toggleMute = () => {
     setIsMuted(!isMuted);
