@@ -12,7 +12,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
-  Maximize2
+  Maximize2,
+  Trash2,
+  AlertTriangle
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,7 +22,17 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { useToast } from "@/hooks/use-toast";
-import { fetchGallery, requestGallerySync, fetchDevices } from "@/lib/api";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { fetchGallery, requestGallerySync, fetchDevices, deleteGalleryImage } from "@/lib/api";
 import type { MediaAsset, Device } from "@shared/schema";
 
 export default function GalleryPage() {
@@ -28,6 +40,7 @@ export default function GalleryPage() {
   const deviceId = params.deviceId;
   const [selectedImage, setSelectedImage] = useState<MediaAsset | null>(null);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
+  const [imageToDelete, setImageToDelete] = useState<MediaAsset | null>(null);
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -62,6 +75,38 @@ export default function GalleryPage() {
       });
     },
   });
+
+  const deleteMutation = useMutation({
+    mutationFn: (image: MediaAsset) => deleteGalleryImage(deviceId!, image.id, image.filePath),
+    onSuccess: () => {
+      toast({
+        title: "Imagen Eliminada",
+        description: "La imagen ha sido eliminada del dispositivo.",
+      });
+      queryClient.invalidateQueries({ queryKey: ["gallery", deviceId] });
+      setSelectedImage(null);
+      setImageToDelete(null);
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "No se pudo eliminar la imagen. Intenta de nuevo.",
+        variant: "destructive",
+      });
+      setImageToDelete(null);
+    },
+  });
+
+  const confirmDelete = (image: MediaAsset, e?: React.MouseEvent) => {
+    e?.stopPropagation();
+    setImageToDelete(image);
+  };
+
+  const handleDelete = () => {
+    if (imageToDelete) {
+      deleteMutation.mutate(imageToDelete);
+    }
+  };
 
   const openImage = (image: MediaAsset, index: number) => {
     setSelectedImage(image);
@@ -263,24 +308,64 @@ export default function GalleryPage() {
             {/* Image Info */}
             {selectedImage && (
               <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent p-6 text-white">
-                <p className="font-medium">{selectedImage.fileName}</p>
-                <div className="flex gap-4 mt-2 text-sm text-white/70">
-                  <span className="flex items-center gap-1">
-                    <Calendar className="h-4 w-4" />
-                    {formatDate(selectedImage.capturedAt)}
-                  </span>
-                  <span>
-                    {formatFileSize(selectedImage.fileSize)}
-                  </span>
-                  <span className="opacity-60">
-                    {selectedIndex + 1} / {gallery.length}
-                  </span>
+                <div className="flex items-start justify-between">
+                  <div>
+                    <p className="font-medium">{selectedImage.fileName}</p>
+                    <div className="flex gap-4 mt-2 text-sm text-white/70">
+                      <span className="flex items-center gap-1">
+                        <Calendar className="h-4 w-4" />
+                        {formatDate(selectedImage.capturedAt)}
+                      </span>
+                      <span>
+                        {formatFileSize(selectedImage.fileSize)}
+                      </span>
+                      <span className="opacity-60">
+                        {selectedIndex + 1} / {gallery.length}
+                      </span>
+                    </div>
+                  </div>
+                  <Button
+                    variant="destructive"
+                    size="sm"
+                    className="gap-2"
+                    onClick={() => confirmDelete(selectedImage)}
+                    disabled={deleteMutation.isPending}
+                    data-testid="button-delete-image"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    Eliminar
+                  </Button>
                 </div>
               </div>
             )}
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* Delete Confirmation Dialog */}
+      <AlertDialog open={!!imageToDelete} onOpenChange={() => setImageToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-destructive" />
+              Eliminar Imagen
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              ¿Estás seguro de que deseas eliminar esta imagen? Esta acción eliminará la imagen tanto del panel como del dispositivo y no se puede deshacer.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel data-testid="button-cancel-delete">Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDelete}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              data-testid="button-confirm-delete"
+            >
+              {deleteMutation.isPending ? "Eliminando..." : "Eliminar"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

@@ -387,6 +387,34 @@ export async function registerRoutes(
           });
         }
 
+        // SOS alert from device
+        if (message.tipo === "sosAlert") {
+          const currentDeviceId = message.deviceId || deviceId;
+          if (!currentDeviceId) return;
+          
+          const sosAlert = await storage.createSosAlert({
+            deviceId: currentDeviceId,
+            location: message.location ? JSON.stringify(message.location) : null,
+            message: message.message || null,
+          });
+          
+          const sosLog = await storage.createActivityLog({
+            deviceId: currentDeviceId,
+            type: "error",
+            message: "SOS ALERT! The user is requesting assistance",
+          });
+          
+          // Broadcast SOS alert to all web panels immediately
+          broadcastToWebPanels({
+            tipo: "sosAlert",
+            alert: sosAlert,
+            device: await storage.getDevice(currentDeviceId),
+            newLogs: [sosLog],
+          });
+          
+          ws.send(JSON.stringify({ status: "ok", message: "SOS alert sent" }));
+        }
+
         // Web panel sending command
         if (message.tipo === "comando") {
           const { deviceId: targetDeviceId, action, packageName } = message;
@@ -865,6 +893,44 @@ export async function registerRoutes(
     }
   });
 
+  // Delete image from gallery (also sends command to device to delete file)
+  app.delete("/api/devices/:deviceId/gallery/:imageId", async (req, res) => {
+    try {
+      const { deviceId, imageId } = req.params;
+      const { filePath } = req.body;
+      
+      // Delete from database
+      await storage.deleteMediaAsset(parseInt(imageId));
+      
+      // Send command to device to delete the actual file
+      const deviceWs = deviceConnections.get(deviceId);
+      if (deviceWs && deviceWs.readyState === WebSocket.OPEN) {
+        deviceWs.send(JSON.stringify({ 
+          action: "DELETE_FILE", 
+          filePath: filePath 
+        }));
+      }
+      
+      const deleteLog = await storage.createActivityLog({
+        deviceId,
+        type: "warning",
+        message: `Image deleted: ${filePath?.split('/').pop() || 'unknown'}`,
+      });
+      
+      broadcastToWebPanels({
+        tipo: "actualizacion",
+        event: "galleryImageDeleted",
+        imageId: parseInt(imageId),
+        deviceId,
+        newLogs: [deleteLog],
+      });
+      
+      res.json({ message: "Image deleted" });
+    } catch (error) {
+      res.status(500).json({ message: "Failed to delete image" });
+    }
+  });
+
   // Update app settings (hide/show, enable/disable notifications)
   app.patch("/api/devices/:deviceId/apps/:packageName", async (req, res) => {
     try {
@@ -976,6 +1042,47 @@ export async function registerRoutes(
     } catch (error) {
       console.error("Error clearing logs:", error);
       res.status(500).json({ message: "Failed to clear logs" });
+    }
+  });
+
+  // Get active SOS alerts
+  app.get("/api/sos-alerts", async (_req, res) => {
+    try {
+      const alerts = await storage.getActiveSosAlerts();
+      res.json(alerts);
+    } catch (error) {
+      console.error("Error fetching SOS alerts:", error);
+      res.status(500).json({ message: "Failed to fetch SOS alerts" });
+    }
+  });
+
+  // Acknowledge SOS alert
+  app.post("/api/sos-alerts/:id/acknowledge", async (req, res) => {
+    try {
+      const { id } = req.params;
+      const alert = await storage.acknowledgeSosAlert(parseInt(id));
+      
+      if (!alert) {
+        return res.status(404).json({ message: "Alert not found" });
+      }
+      
+      const ackLog = await storage.createActivityLog({
+        deviceId: alert.deviceId,
+        type: "success",
+        message: "SOS alert acknowledged by administrator",
+      });
+      
+      broadcastToWebPanels({
+        tipo: "actualizacion",
+        event: "sosAlertAcknowledged",
+        alert,
+        newLogs: [ackLog],
+      });
+      
+      res.json(alert);
+    } catch (error) {
+      console.error("Error acknowledging SOS alert:", error);
+      res.status(500).json({ message: "Failed to acknowledge SOS alert" });
     }
   });
 

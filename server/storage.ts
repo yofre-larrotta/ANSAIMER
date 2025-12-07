@@ -6,6 +6,7 @@ import {
   pairingTokens,
   mediaAssets,
   streamSessions,
+  sosAlerts,
   type User, 
   type InsertUser,
   type Device,
@@ -19,7 +20,9 @@ import {
   type MediaAsset,
   type InsertMediaAsset,
   type StreamSession,
-  type InsertStreamSession
+  type InsertStreamSession,
+  type SosAlert,
+  type InsertSosAlert
 } from "@shared/schema";
 import { db } from "./db";
 import { eq, desc, and, gt, lt } from "drizzle-orm";
@@ -66,6 +69,11 @@ export interface IStorage {
   getStreamSession(sessionId: string): Promise<StreamSession | undefined>;
   updateStreamSessionStatus(sessionId: string, status: string): Promise<void>;
   endStreamSession(sessionId: string): Promise<void>;
+
+  // SOS alert methods
+  createSosAlert(alert: InsertSosAlert): Promise<SosAlert>;
+  getActiveSosAlerts(): Promise<SosAlert[]>;
+  acknowledgeSosAlert(id: number): Promise<SosAlert | undefined>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -291,6 +299,32 @@ export class DatabaseStorage implements IStorage {
       .update(streamSessions)
       .set({ status: 'ended', endedAt: new Date() })
       .where(eq(streamSessions.sessionId, sessionId));
+  }
+
+  // SOS alert methods
+  async createSosAlert(alert: InsertSosAlert): Promise<SosAlert> {
+    const [newAlert] = await db
+      .insert(sosAlerts)
+      .values(alert)
+      .returning();
+    return newAlert;
+  }
+
+  async getActiveSosAlerts(): Promise<SosAlert[]> {
+    return db
+      .select()
+      .from(sosAlerts)
+      .where(eq(sosAlerts.status, 'active'))
+      .orderBy(desc(sosAlerts.createdAt));
+  }
+
+  async acknowledgeSosAlert(id: number): Promise<SosAlert | undefined> {
+    const [updatedAlert] = await db
+      .update(sosAlerts)
+      .set({ status: 'acknowledged', acknowledgedAt: new Date() })
+      .where(eq(sosAlerts.id, id))
+      .returning();
+    return updatedAlert || undefined;
   }
 }
 

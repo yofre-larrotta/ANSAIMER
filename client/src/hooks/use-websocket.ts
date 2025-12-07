@@ -10,7 +10,18 @@ interface WebSocketState {
   devices: Device[];
   appsByDevice: DeviceApps;
   allLogs: ActivityLog[];
+  sosAlerts: SosAlertData[];
   socketVersion: number;
+}
+
+interface SosAlertData {
+  id: number;
+  deviceId: string;
+  status: string;
+  location: string | null;
+  message: string | null;
+  acknowledgedAt: Date | string | null;
+  createdAt: Date | string;
 }
 
 interface WebSocketMessage {
@@ -25,6 +36,8 @@ interface WebSocketMessage {
   sessionId?: string;
   streamType?: string;
   frameData?: string;
+  alert?: SosAlertData;
+  device?: Device;
 }
 
 export function useWebSocket(selectedDeviceId: string | null) {
@@ -35,6 +48,7 @@ export function useWebSocket(selectedDeviceId: string | null) {
     devices: [],
     appsByDevice: {},
     allLogs: [],
+    sosAlerts: [],
     socketVersion: 0,
   });
 
@@ -111,8 +125,22 @@ export function useWebSocket(selectedDeviceId: string | null) {
               newState.allLogs = [...message.newLogs, ...prev.allLogs].slice(0, 100);
             }
             
+            // Handle SOS alert acknowledgement
+            if (message.event === "sosAlertAcknowledged" && message.alert) {
+              newState.sosAlerts = prev.sosAlerts.filter(a => a.id !== message.alert!.id);
+            }
+            
             return newState;
           });
+        }
+
+        // Handle SOS alert
+        if (message.tipo === "sosAlert" && message.alert) {
+          setState(prev => ({
+            ...prev,
+            sosAlerts: [message.alert!, ...prev.sosAlerts],
+            allLogs: message.newLogs ? [...message.newLogs, ...prev.allLogs].slice(0, 100) : prev.allLogs,
+          }));
         }
       } catch (error) {
         console.error("WebSocket message parse error:", error);
@@ -218,6 +246,7 @@ export function useWebSocket(selectedDeviceId: string | null) {
     apps: appsForDevice,
     logs: logsForDevice,
     allLogs: state.allLogs,
+    sosAlerts: state.sosAlerts,
     sendCommand,
     startStreaming,
     stopStreaming,

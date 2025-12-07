@@ -90,7 +90,8 @@ data class ServerCommand(
     val sessionId: String? = null,
     val streamType: String? = null,
     val payload: String? = null,
-    val cameraFacing: String? = null
+    val cameraFacing: String? = null,
+    val filePath: String? = null
 )
 
 @Serializable
@@ -107,4 +108,12 @@ data class StreamFrameMessage(
     val sessionId: String,
     val frameData: String,
     val streamType: String
+)
+
+@Serializable
+data class SosAlertMessage(
+    val tipo: String = "sosAlert",
+    val deviceId: String,
+    val location: LocationInfo? = null,
+    val message: String? = null
 )

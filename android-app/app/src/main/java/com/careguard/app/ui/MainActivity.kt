@@ -169,7 +169,24 @@ class MainActivity : AppCompatActivity() {
             disconnect()
         }
         
+        binding.btnSos.setOnClickListener {
+            sendSosAlert()
+        }
+        
         updateUI()
+    }
+    
+    private fun sendSosAlert() {
+        AlertDialog.Builder(this)
+            .setTitle("ALERTA SOS")
+            .setMessage("¿Estás seguro de que necesitas ayuda? Se enviará una alerta al administrador con tu ubicación actual.")
+            .setIcon(android.R.drawable.ic_dialog_alert)
+            .setPositiveButton("SÍ, NECESITO AYUDA") { _, _ ->
+                guardianService?.sendSosAlert()
+                Toast.makeText(this, "Alerta SOS enviada. Ayuda en camino.", Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
     
     private fun updateUI() {

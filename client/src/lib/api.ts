@@ -76,6 +76,15 @@ export async function requestGallerySync(deviceId: string): Promise<void> {
   if (!response.ok) throw new Error("Failed to request gallery sync");
 }
 
+export async function deleteGalleryImage(deviceId: string, imageId: number, filePath: string): Promise<void> {
+  const response = await fetch(`${API_BASE}/devices/${deviceId}/gallery/${imageId}`, {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ filePath }),
+  });
+  if (!response.ok) throw new Error("Failed to delete image");
+}
+
 // Delete device
 export async function deleteDevice(deviceId: string): Promise<void> {
   const response = await fetch(`${API_BASE}/devices/${deviceId}`, {
@@ -101,4 +110,29 @@ export async function clearLogs(): Promise<void> {
     method: "DELETE",
   });
   if (!response.ok) throw new Error("Failed to clear logs");
+}
+
+// SOS Alert API
+export interface SosAlert {
+  id: number;
+  deviceId: string;
+  status: string;
+  location: string | null;
+  message: string | null;
+  acknowledgedAt: Date | string | null;
+  createdAt: Date | string;
+}
+
+export async function fetchActiveSosAlerts(): Promise<SosAlert[]> {
+  const response = await fetch(`${API_BASE}/sos-alerts`);
+  if (!response.ok) throw new Error("Failed to fetch SOS alerts");
+  return response.json();
+}
+
+export async function acknowledgeSosAlert(alertId: number): Promise<SosAlert> {
+  const response = await fetch(`${API_BASE}/sos-alerts/${alertId}/acknowledge`, {
+    method: "POST",
+  });
+  if (!response.ok) throw new Error("Failed to acknowledge SOS alert");
+  return response.json();
 }

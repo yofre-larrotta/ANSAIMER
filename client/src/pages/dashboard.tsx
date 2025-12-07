@@ -61,7 +61,7 @@ import {
 } from "@/components/ui/sheet";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
-import { fetchDevices, fetchApps, fetchLogs, updateApp, deleteDevice, clearLogs, renameDevice } from "@/lib/api";
+import { fetchDevices, fetchApps, fetchLogs, updateApp, deleteDevice, clearLogs, renameDevice, fetchActiveSosAlerts, acknowledgeSosAlert, type SosAlert } from "@/lib/api";
 import { useWebSocket } from "@/hooks/use-websocket";
 import type { App, ActivityLog, Device } from "@shared/schema";
 
@@ -80,7 +80,8 @@ export default function Dashboard() {
     isConnected: wsConnected, 
     devices: wsDevices, 
     apps: wsApps,
-    logs: wsLogs, 
+    logs: wsLogs,
+    sosAlerts: wsSosAlerts,
     sendCommand,
     sendReconnect
   } = useWebSocket(selectedDeviceId);
@@ -158,6 +159,42 @@ export default function Dashboard() {
     if (wsLogs.length > 0) return wsLogs;
     return fetchedLogs;
   }, [wsLogs, fetchedLogs]);
+
+  // Fetch SOS alerts
+  const { data: fetchedSosAlerts = [] } = useQuery<SosAlert[]>({
+    queryKey: ["sosAlerts"],
+    queryFn: fetchActiveSosAlerts,
+    refetchInterval: 5000,
+  });
+
+  // Merge SOS alerts: prefer WebSocket data if available, use useMemo to prevent infinite loops
+  const sosAlerts = useMemo(() => {
+    if (wsSosAlerts.length > 0) {
+      return wsSosAlerts as SosAlert[];
+    } else if (fetchedSosAlerts.length > 0) {
+      return fetchedSosAlerts;
+    }
+    return [];
+  }, [wsSosAlerts, fetchedSosAlerts]);
+
+  // Acknowledge SOS alert mutation
+  const acknowledgeSosAlertMutation = useMutation({
+    mutationFn: (alertId: number) => acknowledgeSosAlert(alertId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["sosAlerts"] });
+      toast({
+        title: "Alerta Confirmada",
+        description: "La alerta SOS ha sido atendida.",
+      });
+    },
+    onError: () => {
+      toast({
+        title: "Error",
+        description: "No se pudo confirmar la alerta",
+        variant: "destructive",
+      });
+    },
+  });
 
   // Update app mutation
   const updateAppMutation = useMutation({
@@ -723,6 +760,82 @@ export default function Dashboard() {
 
       {/* Main Content */}
       <main className="flex-1 md:ml-64 p-4 md:p-8 space-y-8">
+        {/* SOS Alert Banner */}
+        <AnimatePresence>
+          {sosAlerts.length > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: -20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className="space-y-3"
+            >
+              {sosAlerts.map((alert) => {
+                const alertDevice = devices.find(d => d.deviceId === alert.deviceId);
+                return (
+                  <Card 
+                    key={alert.id} 
+                    className="border-destructive bg-destructive/10 animate-pulse"
+                    data-testid={`sos-alert-${alert.id}`}
+                  >
+                    <CardContent className="py-4">
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="flex items-center gap-4">
+                          <div className="h-12 w-12 rounded-full bg-destructive/20 flex items-center justify-center">
+                            <AlertTriangle className="h-7 w-7 text-destructive" />
+                          </div>
+                          <div>
+                            <h3 className="font-bold text-destructive text-lg">
+                              ALERTA SOS
+                            </h3>
+                            <p className="text-sm text-muted-foreground">
+                              {alertDevice?.deviceName || alert.deviceId} necesita asistencia
+                            </p>
+                            <p className="text-xs text-muted-foreground mt-1">
+                              {new Date(alert.createdAt).toLocaleString('es-ES')}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {alertDevice?.location && (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="gap-1"
+                              onClick={() => {
+                                try {
+                                  const loc = JSON.parse(alertDevice.location || "{}");
+                                  if (loc.latitude && loc.longitude) {
+                                    window.open(`https://maps.google.com/?q=${loc.latitude},${loc.longitude}`, '_blank');
+                                  }
+                                } catch (e) {}
+                              }}
+                              data-testid={`sos-location-${alert.id}`}
+                            >
+                              <MapPin className="h-4 w-4" />
+                              Ver Ubicación
+                            </Button>
+                          )}
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            className="gap-1"
+                            onClick={() => acknowledgeSosAlertMutation.mutate(alert.id)}
+                            disabled={acknowledgeSosAlertMutation.isPending}
+                            data-testid={`sos-acknowledge-${alert.id}`}
+                          >
+                            <Check className="h-4 w-4" />
+                            Atender
+                          </Button>
+                        </div>
+                      </div>
+                    </CardContent>
+                  </Card>
+                );
+              })}
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* Hero Section */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>

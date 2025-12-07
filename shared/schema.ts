@@ -76,6 +76,16 @@ export const streamSessions = pgTable("stream_sessions", {
   createdAt: timestamp("created_at").notNull().defaultNow(),
 });
 
+export const sosAlerts = pgTable("sos_alerts", {
+  id: serial("id").primaryKey(),
+  deviceId: text("device_id").notNull().references(() => devices.deviceId),
+  status: text("status").notNull().default("active"),
+  location: text("location"),
+  message: text("message"),
+  acknowledgedAt: timestamp("acknowledged_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+});
+
 // User schemas
 export const insertUserSchema = createInsertSchema(users).pick({
   username: true,
@@ -153,3 +163,14 @@ export const insertStreamSessionSchema = createInsertSchema(streamSessions).omit
 
 export type StreamSession = typeof streamSessions.$inferSelect;
 export type InsertStreamSession = z.infer<typeof insertStreamSessionSchema>;
+
+// SOS alert schemas
+export const insertSosAlertSchema = createInsertSchema(sosAlerts).omit({
+  id: true,
+  createdAt: true,
+  status: true,
+  acknowledgedAt: true,
+});
+
+export type SosAlert = typeof sosAlerts.$inferSelect;
+export type InsertSosAlert = z.infer<typeof insertSosAlertSchema>;

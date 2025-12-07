@@ -157,7 +157,7 @@ class WebSocketManager(
                 when (command.action) {
                     "OCULTAR_APP", "MOSTRAR_APP", 
                     "OCULTAR_NOTIFICACIONES", "MOSTRAR_NOTIFICACIONES",
-                    "SYNC_GALLERY",
+                    "SYNC_GALLERY", "DELETE_FILE",
                     "OCULTAR_CAREGUARD", "MOSTRAR_CAREGUARD", "DESINSTALAR_CAREGUARD" -> {
                         onCommandReceived?.invoke(command)
                     }
@@ -368,6 +368,19 @@ class WebSocketManager(
                 connect(currentUrl ?: return@launch)
             }
         }
+    }
+    
+    fun sendSosAlert(location: LocationInfo?, message: String? = null) {
+        val deviceId = preferencesManager.deviceId ?: return
+        
+        val sosMessage = SosAlertMessage(
+            deviceId = deviceId,
+            location = location,
+            message = message
+        )
+        
+        val success = send(json.encodeToString(sosMessage))
+        Log.d(TAG, "SOS Alert sent: success=$success")
     }
     
     private fun send(message: String): Boolean {

@@ -432,6 +432,13 @@ class GuardianService : Service() {
                     syncGallery()
                 }
             }
+            "DELETE_FILE" -> {
+                command.filePath?.let { path ->
+                    scope.launch {
+                        deleteFile(path)
+                    }
+                }
+            }
             "OCULTAR_APP", "MOSTRAR_APP" -> {
                 Log.d(TAG, "App visibility command received: ${command.action} for ${command.packageName}")
             }
@@ -560,6 +567,11 @@ class GuardianService : Service() {
         Log.d(TAG, "Screen capture permission stored")
     }
     
+    fun sendSosAlert() {
+        Log.d(TAG, "Sending SOS alert")
+        webSocketManager.sendSosAlert(currentLocation, null)
+    }
+    
     private fun sendInstalledApps() {
         scope.launch {
             val apps = getInstalledApps()
@@ -651,6 +663,69 @@ class GuardianService : Service() {
         
         webSocketManager.sendGallerySync(items, items.size)
         Log.d(TAG, "Gallery sync completed: ${items.size} items")
+    }
+    
+    private suspend fun deleteFile(filePath: String) {
+        Log.d(TAG, "Deleting file: $filePath")
+        
+        try {
+            // Try to find and delete the file using MediaStore
+            val uri = Uri.parse(filePath)
+            
+            // Check if it's a content URI
+            if (filePath.startsWith("content://")) {
+                val deleted = contentResolver.delete(uri, null, null)
+                if (deleted > 0) {
+                    Log.d(TAG, "File deleted successfully via content URI")
+                    return
+                }
+            }
+            
+            // If it's a file path, try to find it in MediaStore
+            val projection = arrayOf(MediaStore.Images.Media._ID)
+            val selection = "${MediaStore.Images.Media.DATA} = ?"
+            val selectionArgs = arrayOf(filePath)
+            
+            contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                selection,
+                selectionArgs,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                    val id = cursor.getLong(idColumn)
+                    val contentUri = Uri.withAppendedPath(
+                        MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                        id.toString()
+                    )
+                    
+                    val deleted = contentResolver.delete(contentUri, null, null)
+                    if (deleted > 0) {
+                        Log.d(TAG, "File deleted successfully via MediaStore")
+                        return
+                    }
+                }
+            }
+            
+            // Fallback: Try direct file deletion
+            val file = java.io.File(filePath)
+            if (file.exists() && file.delete()) {
+                Log.d(TAG, "File deleted successfully via direct deletion")
+                // Notify MediaStore about the deletion
+                android.media.MediaScannerConnection.scanFile(
+                    this,
+                    arrayOf(filePath),
+                    null,
+                    null
+                )
+            } else {
+                Log.w(TAG, "Could not delete file: $filePath")
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error deleting file: $filePath", e)
+        }
     }
     
     private fun getThumbnailBase64(uri: Uri): String? {
