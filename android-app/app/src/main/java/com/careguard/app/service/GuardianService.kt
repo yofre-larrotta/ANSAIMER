@@ -521,7 +521,7 @@ class GuardianService : Service() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
             
-            val notification = NotificationCompat.Builder(this, CareGuardApp.CHANNEL_ID)
+            val notification = NotificationCompat.Builder(this, CareGuardApp.NOTIFICATION_CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_delete)
                 .setContentTitle("Desinstalar CareGuard")
                 .setContentText("Toca para desinstalar la aplicación")
