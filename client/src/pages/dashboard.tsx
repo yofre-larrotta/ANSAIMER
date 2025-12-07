@@ -399,62 +399,90 @@ export default function Dashboard() {
   return (
     <div className="min-h-screen bg-background text-foreground flex flex-col md:flex-row">
       {/* Sidebar Navigation (Desktop) */}
-      <aside className="hidden md:flex w-64 flex-col border-r border-border bg-card/50 backdrop-blur-sm fixed inset-y-0 z-50">
-        <div className="p-6 border-b border-border flex items-center gap-2">
-          <div className="h-8 w-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground">
-            <Shield className="h-5 w-5" />
+      <aside className="hidden md:flex w-72 flex-col border-r border-border/50 bg-gradient-to-b from-card via-card to-card/95 backdrop-blur-xl fixed inset-y-0 z-50 shadow-xl">
+        <div className="p-6 border-b border-border/50">
+          <div className="flex items-center gap-3">
+            <div className="h-11 w-11 rounded-xl gradient-primary flex items-center justify-center text-white shadow-lg glow-primary">
+              <Shield className="h-6 w-6" />
+            </div>
+            <div>
+              <span className="font-heading font-bold text-xl tracking-tight text-gradient">CareGuard</span>
+              <p className="text-[11px] text-muted-foreground">Panel de Control</p>
+            </div>
           </div>
-          <span className="font-heading font-bold text-xl tracking-tight text-primary">CareGuard</span>
         </div>
         
-        <nav className="flex-1 p-4 space-y-1">
-          <Button variant="secondary" className="w-full justify-start gap-3 font-medium" data-testid="nav-dashboard">
-            <Activity className="h-4 w-4" /> Dashboard
+        <nav className="flex-1 p-4 space-y-1.5">
+          <Button variant="secondary" className="w-full justify-start gap-3 font-medium h-11 rounded-xl shadow-sm" data-testid="nav-dashboard">
+            <div className="h-7 w-7 rounded-lg bg-primary/10 flex items-center justify-center">
+              <Activity className="h-4 w-4 text-primary" />
+            </div>
+            Dashboard
           </Button>
           <Link href="/download">
-            <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-primary" data-testid="nav-download">
-              <Download className="h-4 w-4" /> Download App
+            <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-foreground hover:bg-muted/80 h-11 rounded-xl transition-all" data-testid="nav-download">
+              <div className="h-7 w-7 rounded-lg bg-muted flex items-center justify-center">
+                <Download className="h-4 w-4" />
+              </div>
+              Descargar App
             </Button>
           </Link>
           <Link href="/pairing">
-            <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-primary" data-testid="nav-pairing">
-              <QrCode className="h-4 w-4" /> Add Device
+            <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-foreground hover:bg-muted/80 h-11 rounded-xl transition-all" data-testid="nav-pairing">
+              <div className="h-7 w-7 rounded-lg bg-muted flex items-center justify-center">
+                <QrCode className="h-4 w-4" />
+              </div>
+              Agregar Dispositivo
             </Button>
           </Link>
           {selectedDeviceId && (
             <>
               <Link href={`/stream/${selectedDeviceId}`}>
-                <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-primary" data-testid="nav-stream">
-                  <Video className="h-4 w-4" /> Live View
+                <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-foreground hover:bg-muted/80 h-11 rounded-xl transition-all" data-testid="nav-stream">
+                  <div className="h-7 w-7 rounded-lg bg-muted flex items-center justify-center">
+                    <Video className="h-4 w-4" />
+                  </div>
+                  Vista en Vivo
                 </Button>
               </Link>
               <Link href={`/gallery/${selectedDeviceId}`}>
-                <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-primary" data-testid="nav-gallery">
-                  <Image className="h-4 w-4" /> Gallery
+                <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-foreground hover:bg-muted/80 h-11 rounded-xl transition-all" data-testid="nav-gallery">
+                  <div className="h-7 w-7 rounded-lg bg-muted flex items-center justify-center">
+                    <Image className="h-4 w-4" />
+                  </div>
+                  Galería
                 </Button>
               </Link>
             </>
           )}
-          <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-primary" data-testid="nav-settings">
-            <Settings className="h-4 w-4" /> Settings
+          <Button variant="ghost" className="w-full justify-start gap-3 font-medium text-muted-foreground hover:text-foreground hover:bg-muted/80 h-11 rounded-xl transition-all" data-testid="nav-settings">
+            <div className="h-7 w-7 rounded-lg bg-muted flex items-center justify-center">
+              <Settings className="h-4 w-4" />
+            </div>
+            Configuración
           </Button>
         </nav>
 
         {/* Device Selector */}
         {devices.length > 0 && (
-          <div className="p-4 border-t border-border">
-            <label className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2 block">
-              Active Device
-            </label>
-            <div className="space-y-2">
+          <div className="p-4 border-t border-border/50">
+            <div className="flex items-center justify-between mb-3">
+              <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                Dispositivos
+              </label>
+              <Badge variant="secondary" className="text-[10px] h-5">
+                {devices.filter(d => d.isConnected).length}/{devices.length} online
+              </Badge>
+            </div>
+            <div className="space-y-2 max-h-[280px] overflow-y-auto scrollbar-thin pr-1">
               {devices.map((device) => (
                 <div
                   key={device.deviceId}
                   className={cn(
-                    "flex items-center gap-2 p-3 rounded-lg transition-all",
+                    "relative flex items-center gap-2 p-3 rounded-xl transition-all cursor-pointer group",
                     selectedDeviceId === device.deviceId
-                      ? "bg-primary/10 border border-primary/20"
-                      : "hover:bg-muted"
+                      ? "bg-gradient-to-r from-primary/10 to-primary/5 border-2 border-primary/30 shadow-sm"
+                      : "bg-muted/30 hover:bg-muted/60 border border-transparent"
                   )}
                 >
                   <button
@@ -462,15 +490,20 @@ export default function Dashboard() {
                     className="flex-1 text-left"
                     data-testid={`device-${device.deviceId}`}
                   >
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2.5">
                       <div className={cn(
-                        "w-2 h-2 rounded-full",
-                        device.isConnected ? "bg-green-500 animate-pulse" : "bg-red-500"
+                        "w-2.5 h-2.5 rounded-full transition-all",
+                        device.isConnected ? "status-online" : "status-offline"
                       )} />
-                      <span className="font-medium text-sm truncate">{device.deviceName}</span>
+                      <span className="font-semibold text-sm truncate">{device.deviceName}</span>
                     </div>
-                    <div className="flex items-center gap-3 mt-1 text-[10px] text-muted-foreground">
-                      <span className="flex items-center gap-1">
+                    <div className="flex items-center gap-3 mt-1.5 text-[11px] text-muted-foreground">
+                      <span className={cn(
+                        "flex items-center gap-1 px-1.5 py-0.5 rounded-md",
+                        device.batteryLevel !== null && device.batteryLevel <= 20 ? "bg-red-100 text-red-600" :
+                        device.batteryLevel !== null && device.batteryLevel <= 50 ? "bg-amber-100 text-amber-600" :
+                        "bg-green-100 text-green-600"
+                      )}>
                         {getBatteryIcon(device.batteryLevel)}
                         {device.batteryLevel !== null ? `${device.batteryLevel}%` : '--'}
                       </span>
@@ -480,11 +513,11 @@ export default function Dashboard() {
                       </span>
                     </div>
                   </button>
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 text-muted-foreground hover:text-primary hover:bg-primary/10"
+                      className="h-7 w-7 text-muted-foreground hover:text-primary hover:bg-primary/10 rounded-lg"
                       onClick={(e) => handleOpenRenameDialog(device, e)}
                       data-testid={`rename-device-${device.deviceId}`}
                       title="Cambiar nombre"
@@ -494,7 +527,7 @@ export default function Dashboard() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 text-primary hover:text-primary hover:bg-primary/10"
+                      className="h-7 w-7 text-primary hover:text-primary hover:bg-primary/10 rounded-lg"
                       onClick={(e) => {
                         e.stopPropagation();
                         handleReconnect(device.deviceId);
@@ -508,7 +541,7 @@ export default function Dashboard() {
                     <Button
                       variant="ghost"
                       size="icon"
-                      className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                      className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10 rounded-lg"
                       onClick={(e) => {
                         e.stopPropagation();
                         handleDeleteDevice(device.deviceId, device.deviceName);
@@ -759,48 +792,53 @@ export default function Dashboard() {
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 md:ml-64 p-4 md:p-8 space-y-8">
-        {/* SOS Alert Banner */}
+      <main className="flex-1 md:ml-72 p-4 md:p-8 space-y-8">
+        {/* SOS Alert Banner - Ultra prominent */}
         <AnimatePresence>
           {sosAlerts.length > 0 && (
             <motion.div
-              initial={{ opacity: 0, y: -20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -20 }}
-              className="space-y-3"
+              initial={{ opacity: 0, scale: 0.95 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.95 }}
+              className="space-y-4"
             >
               {sosAlerts.map((alert) => {
                 const alertDevice = devices.find(d => d.deviceId === alert.deviceId);
                 return (
                   <Card 
                     key={alert.id} 
-                    className="border-destructive bg-destructive/10 animate-pulse"
+                    className="border-2 border-destructive bg-gradient-to-r from-red-500/15 via-red-500/10 to-orange-500/10 sos-pulse shadow-xl overflow-hidden"
                     data-testid={`sos-alert-${alert.id}`}
                   >
-                    <CardContent className="py-4">
-                      <div className="flex items-center justify-between gap-4">
-                        <div className="flex items-center gap-4">
-                          <div className="h-12 w-12 rounded-full bg-destructive/20 flex items-center justify-center">
-                            <AlertTriangle className="h-7 w-7 text-destructive" />
+                    <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHZpZXdCb3g9IjAgMCA0MCA0MCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48ZyBmaWxsPSJub25lIiBmaWxsLXJ1bGU9ImV2ZW5vZGQiPjxnIGZpbGw9IiNmZjAwMDAiIGZpbGwtb3BhY2l0eT0iMC4wNSI+PHBhdGggZD0iTTIwIDIwLjVjMC0xLjEuOS0yIDItMmgxNnYtMUgyMmMtMS43IDAtMyAxLjMtMyAzdjE2aDFWMjAuNXoiLz48L2c+PC9nPjwvc3ZnPg==')] opacity-50" />
+                    <CardContent className="py-6 relative">
+                      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                        <div className="flex items-center gap-5">
+                          <div className="h-16 w-16 rounded-2xl gradient-danger flex items-center justify-center shadow-lg glow-danger">
+                            <AlertTriangle className="h-9 w-9 text-white animate-bounce" />
                           </div>
                           <div>
-                            <h3 className="font-bold text-destructive text-lg">
-                              ALERTA SOS
-                            </h3>
-                            <p className="text-sm text-muted-foreground">
-                              {alertDevice?.deviceName || alert.deviceId} necesita asistencia
+                            <div className="flex items-center gap-2">
+                              <h3 className="font-heading font-bold text-destructive text-2xl tracking-tight">
+                                ALERTA SOS
+                              </h3>
+                              <Badge className="bg-red-600 text-white border-0 animate-pulse">URGENTE</Badge>
+                            </div>
+                            <p className="text-base font-medium text-foreground mt-1">
+                              {alertDevice?.deviceName || alert.deviceId} necesita asistencia inmediata
                             </p>
-                            <p className="text-xs text-muted-foreground mt-1">
+                            <p className="text-sm text-muted-foreground mt-1 flex items-center gap-2">
+                              <Clock className="h-4 w-4" />
                               {new Date(alert.createdAt).toLocaleString('es-ES')}
                             </p>
                           </div>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-3">
                           {alertDevice?.location && (
                             <Button
                               variant="outline"
-                              size="sm"
-                              className="gap-1"
+                              size="lg"
+                              className="gap-2 border-2 border-primary/50 hover:bg-primary/10 font-semibold"
                               onClick={() => {
                                 try {
                                   const loc = JSON.parse(alertDevice.location || "{}");
@@ -811,20 +849,19 @@ export default function Dashboard() {
                               }}
                               data-testid={`sos-location-${alert.id}`}
                             >
-                              <MapPin className="h-4 w-4" />
+                              <MapPin className="h-5 w-5" />
                               Ver Ubicación
                             </Button>
                           )}
                           <Button
-                            variant="destructive"
-                            size="sm"
-                            className="gap-1"
+                            size="lg"
+                            className="gap-2 gradient-success text-white font-bold shadow-lg hover:opacity-90 transition-opacity"
                             onClick={() => acknowledgeSosAlertMutation.mutate(alert.id)}
                             disabled={acknowledgeSosAlertMutation.isPending}
                             data-testid={`sos-acknowledge-${alert.id}`}
                           >
-                            <Check className="h-4 w-4" />
-                            Atender
+                            <Check className="h-5 w-5" />
+                            Atender Alerta
                           </Button>
                         </div>
                       </div>
@@ -837,27 +874,36 @@ export default function Dashboard() {
         </AnimatePresence>
 
         {/* Hero Section */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 pb-2">
           <div>
-            <h1 className="text-3xl font-heading font-bold text-foreground">Control Panel</h1>
-            <p className="text-muted-foreground mt-1">
-              {currentDevice ? `Managing: ${currentDevice.deviceName}` : "Waiting for device connection..."}
+            <h1 className="text-3xl md:text-4xl font-heading font-bold text-foreground tracking-tight">
+              Panel de Control
+            </h1>
+            <p className="text-muted-foreground mt-2 text-lg">
+              {currentDevice ? (
+                <span className="flex items-center gap-2">
+                  <Smartphone className="h-5 w-5" />
+                  Administrando: <span className="font-semibold text-foreground">{currentDevice.deviceName}</span>
+                </span>
+              ) : (
+                "Esperando conexión de dispositivo..."
+              )}
             </p>
           </div>
           
           <div className="flex items-center gap-3">
             {wsConnected && (
-              <Badge variant="secondary" className="gap-2 bg-green-500/10 text-green-700 border-green-500/20">
-                <Zap className="h-3 w-3" /> Real-time
+              <Badge className="gap-2 bg-gradient-to-r from-green-500/20 to-emerald-500/20 text-green-700 border border-green-500/30 px-4 py-2 text-sm font-semibold">
+                <Zap className="h-4 w-4" /> Tiempo Real
               </Badge>
             )}
             {isDeviceConnected ? (
-              <Badge variant="secondary" className="gap-2 bg-green-500/10 text-green-700 border-green-500/20">
-                <Wifi className="h-3 w-3" /> Device Online
+              <Badge className="gap-2 bg-gradient-to-r from-green-500/20 to-emerald-500/20 text-green-700 border border-green-500/30 px-4 py-2 text-sm font-semibold">
+                <Wifi className="h-4 w-4" /> Conectado
               </Badge>
             ) : (
-              <Badge variant="destructive" className="gap-2">
-                <WifiOff className="h-3 w-3" /> Device Offline
+              <Badge className="gap-2 gradient-danger text-white border-0 px-4 py-2 text-sm font-semibold">
+                <WifiOff className="h-4 w-4" /> Desconectado
               </Badge>
             )}
           </div>
@@ -865,39 +911,43 @@ export default function Dashboard() {
 
         {/* Quick Actions - Always visible */}
         <div>
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-xl font-heading font-bold">Quick Actions</h2>
+          <div className="flex items-center justify-between mb-6">
+            <div>
+              <h2 className="text-xl md:text-2xl font-heading font-bold">Acciones Rápidas</h2>
+              <p className="text-sm text-muted-foreground mt-1">Accede a las funciones principales del dispositivo</p>
+            </div>
             {!selectedDeviceId && (
-              <Badge variant="outline" className="text-amber-600 border-amber-300 bg-amber-50">
-                Requires device connection
+              <Badge className="bg-amber-100 text-amber-700 border border-amber-300 px-3 py-1.5 font-medium">
+                Requiere conexión
               </Badge>
             )}
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
             {selectedDeviceId ? (
               <Link href={`/stream/${selectedDeviceId}?type=screen`}>
-                <Card className="cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all group" data-testid="action-view-screen">
-                  <CardContent className="p-4 flex flex-col items-center text-center gap-3">
-                    <div className="h-12 w-12 rounded-xl bg-blue-500/10 flex items-center justify-center group-hover:bg-blue-500/20 transition-colors">
-                      <Monitor className="h-6 w-6 text-blue-500" />
+                <Card className="cursor-pointer card-hover border-2 border-transparent hover:border-blue-500/30 bg-gradient-to-br from-white to-blue-50/50 group overflow-hidden relative" data-testid="action-view-screen">
+                  <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-blue-500/10 to-transparent rounded-bl-full" />
+                  <CardContent className="p-5 md:p-6 flex flex-col items-center text-center gap-4 relative">
+                    <div className="h-14 w-14 md:h-16 md:w-16 rounded-2xl gradient-blue flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                      <Monitor className="h-7 w-7 md:h-8 md:w-8 text-white" />
                     </div>
                     <div>
-                      <p className="font-semibold text-sm">View Screen</p>
-                      <p className="text-xs text-muted-foreground">See device screen live</p>
+                      <p className="font-bold text-base">Ver Pantalla</p>
+                      <p className="text-xs text-muted-foreground mt-1">Ver la pantalla en vivo</p>
                     </div>
                   </CardContent>
                 </Card>
               </Link>
             ) : (
               <Link href="/pairing">
-                <Card className="cursor-pointer hover:border-amber-500/50 hover:bg-amber-500/5 transition-all group border-dashed opacity-75" data-testid="action-view-screen-disabled">
-                  <CardContent className="p-4 flex flex-col items-center text-center gap-3">
-                    <div className="h-12 w-12 rounded-xl bg-blue-500/10 flex items-center justify-center">
-                      <Monitor className="h-6 w-6 text-blue-500/50" />
+                <Card className="cursor-pointer border-2 border-dashed border-muted-foreground/20 opacity-60 hover:opacity-80 transition-opacity" data-testid="action-view-screen-disabled">
+                  <CardContent className="p-5 md:p-6 flex flex-col items-center text-center gap-4">
+                    <div className="h-14 w-14 md:h-16 md:w-16 rounded-2xl bg-blue-500/20 flex items-center justify-center">
+                      <Monitor className="h-7 w-7 md:h-8 md:w-8 text-blue-500/50" />
                     </div>
                     <div>
-                      <p className="font-semibold text-sm">View Screen</p>
-                      <p className="text-xs text-amber-600">Connect device first</p>
+                      <p className="font-bold text-base">Ver Pantalla</p>
+                      <p className="text-xs text-amber-600 font-medium">Conectar primero</p>
                     </div>
                   </CardContent>
                 </Card>
@@ -905,28 +955,29 @@ export default function Dashboard() {
             )}
             {selectedDeviceId ? (
               <Link href={`/stream/${selectedDeviceId}?type=camera`}>
-                <Card className="cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all group" data-testid="action-live-camera">
-                  <CardContent className="p-4 flex flex-col items-center text-center gap-3">
-                    <div className="h-12 w-12 rounded-xl bg-green-500/10 flex items-center justify-center group-hover:bg-green-500/20 transition-colors">
-                      <Camera className="h-6 w-6 text-green-500" />
+                <Card className="cursor-pointer card-hover border-2 border-transparent hover:border-green-500/30 bg-gradient-to-br from-white to-green-50/50 group overflow-hidden relative" data-testid="action-live-camera">
+                  <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-green-500/10 to-transparent rounded-bl-full" />
+                  <CardContent className="p-5 md:p-6 flex flex-col items-center text-center gap-4 relative">
+                    <div className="h-14 w-14 md:h-16 md:w-16 rounded-2xl gradient-success flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                      <Camera className="h-7 w-7 md:h-8 md:w-8 text-white" />
                     </div>
                     <div>
-                      <p className="font-semibold text-sm">Live Camera</p>
-                      <p className="text-xs text-muted-foreground">View device camera</p>
+                      <p className="font-bold text-base">Cámara en Vivo</p>
+                      <p className="text-xs text-muted-foreground mt-1">Ver cámara del dispositivo</p>
                     </div>
                   </CardContent>
                 </Card>
               </Link>
             ) : (
               <Link href="/pairing">
-                <Card className="cursor-pointer hover:border-amber-500/50 hover:bg-amber-500/5 transition-all group border-dashed opacity-75" data-testid="action-live-camera-disabled">
-                  <CardContent className="p-4 flex flex-col items-center text-center gap-3">
-                    <div className="h-12 w-12 rounded-xl bg-green-500/10 flex items-center justify-center">
-                      <Camera className="h-6 w-6 text-green-500/50" />
+                <Card className="cursor-pointer border-2 border-dashed border-muted-foreground/20 opacity-60 hover:opacity-80 transition-opacity" data-testid="action-live-camera-disabled">
+                  <CardContent className="p-5 md:p-6 flex flex-col items-center text-center gap-4">
+                    <div className="h-14 w-14 md:h-16 md:w-16 rounded-2xl bg-green-500/20 flex items-center justify-center">
+                      <Camera className="h-7 w-7 md:h-8 md:w-8 text-green-500/50" />
                     </div>
                     <div>
-                      <p className="font-semibold text-sm">Live Camera</p>
-                      <p className="text-xs text-amber-600">Connect device first</p>
+                      <p className="font-bold text-base">Cámara en Vivo</p>
+                      <p className="text-xs text-amber-600 font-medium">Conectar primero</p>
                     </div>
                   </CardContent>
                 </Card>
@@ -934,28 +985,29 @@ export default function Dashboard() {
             )}
             {selectedDeviceId ? (
               <Link href={`/stream/${selectedDeviceId}?type=microphone`}>
-                <Card className="cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all group" data-testid="action-microphone">
-                  <CardContent className="p-4 flex flex-col items-center text-center gap-3">
-                    <div className="h-12 w-12 rounded-xl bg-purple-500/10 flex items-center justify-center group-hover:bg-purple-500/20 transition-colors">
-                      <Mic className="h-6 w-6 text-purple-500" />
+                <Card className="cursor-pointer card-hover border-2 border-transparent hover:border-purple-500/30 bg-gradient-to-br from-white to-purple-50/50 group overflow-hidden relative" data-testid="action-microphone">
+                  <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-purple-500/10 to-transparent rounded-bl-full" />
+                  <CardContent className="p-5 md:p-6 flex flex-col items-center text-center gap-4 relative">
+                    <div className="h-14 w-14 md:h-16 md:w-16 rounded-2xl gradient-purple flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                      <Mic className="h-7 w-7 md:h-8 md:w-8 text-white" />
                     </div>
                     <div>
-                      <p className="font-semibold text-sm">Listen</p>
-                      <p className="text-xs text-muted-foreground">Hear surroundings</p>
+                      <p className="font-bold text-base">Escuchar</p>
+                      <p className="text-xs text-muted-foreground mt-1">Escuchar el entorno</p>
                     </div>
                   </CardContent>
                 </Card>
               </Link>
             ) : (
               <Link href="/pairing">
-                <Card className="cursor-pointer hover:border-amber-500/50 hover:bg-amber-500/5 transition-all group border-dashed opacity-75" data-testid="action-microphone-disabled">
-                  <CardContent className="p-4 flex flex-col items-center text-center gap-3">
-                    <div className="h-12 w-12 rounded-xl bg-purple-500/10 flex items-center justify-center">
-                      <Mic className="h-6 w-6 text-purple-500/50" />
+                <Card className="cursor-pointer border-2 border-dashed border-muted-foreground/20 opacity-60 hover:opacity-80 transition-opacity" data-testid="action-microphone-disabled">
+                  <CardContent className="p-5 md:p-6 flex flex-col items-center text-center gap-4">
+                    <div className="h-14 w-14 md:h-16 md:w-16 rounded-2xl bg-purple-500/20 flex items-center justify-center">
+                      <Mic className="h-7 w-7 md:h-8 md:w-8 text-purple-500/50" />
                     </div>
                     <div>
-                      <p className="font-semibold text-sm">Listen</p>
-                      <p className="text-xs text-amber-600">Connect device first</p>
+                      <p className="font-bold text-base">Escuchar</p>
+                      <p className="text-xs text-amber-600 font-medium">Conectar primero</p>
                     </div>
                   </CardContent>
                 </Card>
@@ -963,28 +1015,29 @@ export default function Dashboard() {
             )}
             {selectedDeviceId ? (
               <Link href={`/gallery/${selectedDeviceId}`}>
-                <Card className="cursor-pointer hover:border-primary/50 hover:bg-primary/5 transition-all group" data-testid="action-gallery">
-                  <CardContent className="p-4 flex flex-col items-center text-center gap-3">
-                    <div className="h-12 w-12 rounded-xl bg-orange-500/10 flex items-center justify-center group-hover:bg-orange-500/20 transition-colors">
-                      <Image className="h-6 w-6 text-orange-500" />
+                <Card className="cursor-pointer card-hover border-2 border-transparent hover:border-orange-500/30 bg-gradient-to-br from-white to-orange-50/50 group overflow-hidden relative" data-testid="action-gallery">
+                  <div className="absolute top-0 right-0 w-24 h-24 bg-gradient-to-bl from-orange-500/10 to-transparent rounded-bl-full" />
+                  <CardContent className="p-5 md:p-6 flex flex-col items-center text-center gap-4 relative">
+                    <div className="h-14 w-14 md:h-16 md:w-16 rounded-2xl gradient-warning flex items-center justify-center shadow-lg group-hover:scale-110 transition-transform">
+                      <Image className="h-7 w-7 md:h-8 md:w-8 text-white" />
                     </div>
                     <div>
-                      <p className="font-semibold text-sm">Gallery</p>
-                      <p className="text-xs text-muted-foreground">View device photos</p>
+                      <p className="font-bold text-base">Galería</p>
+                      <p className="text-xs text-muted-foreground mt-1">Ver fotos del dispositivo</p>
                     </div>
                   </CardContent>
                 </Card>
               </Link>
             ) : (
               <Link href="/pairing">
-                <Card className="cursor-pointer hover:border-amber-500/50 hover:bg-amber-500/5 transition-all group border-dashed opacity-75" data-testid="action-gallery-disabled">
-                  <CardContent className="p-4 flex flex-col items-center text-center gap-3">
-                    <div className="h-12 w-12 rounded-xl bg-orange-500/10 flex items-center justify-center">
-                      <Image className="h-6 w-6 text-orange-500/50" />
+                <Card className="cursor-pointer border-2 border-dashed border-muted-foreground/20 opacity-60 hover:opacity-80 transition-opacity" data-testid="action-gallery-disabled">
+                  <CardContent className="p-5 md:p-6 flex flex-col items-center text-center gap-4">
+                    <div className="h-14 w-14 md:h-16 md:w-16 rounded-2xl bg-orange-500/20 flex items-center justify-center">
+                      <Image className="h-7 w-7 md:h-8 md:w-8 text-orange-500/50" />
                     </div>
                     <div>
-                      <p className="font-semibold text-sm">Gallery</p>
-                      <p className="text-xs text-amber-600">Connect device first</p>
+                      <p className="font-bold text-base">Galería</p>
+                      <p className="text-xs text-amber-600 font-medium">Conectar primero</p>
                     </div>
                   </CardContent>
                 </Card>
@@ -995,17 +1048,23 @@ export default function Dashboard() {
 
         {/* CareGuard App Control */}
         {selectedDeviceId && isDeviceConnected && (
-          <Card className="border-amber-500/30 bg-amber-500/5">
-            <CardHeader className="pb-2">
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <Shield className="h-5 w-5 text-amber-600" />
-                Control Remoto CareGuard
+          <Card className="border-2 border-amber-500/20 bg-gradient-to-r from-amber-50/80 to-orange-50/50 shadow-lg overflow-hidden relative">
+            <div className="absolute top-0 right-0 w-32 h-32 bg-gradient-to-bl from-amber-500/10 to-transparent rounded-bl-full" />
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-3 text-lg">
+                <div className="h-10 w-10 rounded-xl gradient-warning flex items-center justify-center shadow-md">
+                  <Shield className="h-5 w-5 text-white" />
+                </div>
+                <div>
+                  <span className="font-bold">Control Remoto CareGuard</span>
+                  <p className="text-xs font-normal text-muted-foreground mt-0.5">Gestionar la aplicación en el dispositivo</p>
+                </div>
               </CardTitle>
             </CardHeader>
-            <CardContent className="flex flex-wrap gap-4">
+            <CardContent className="flex flex-wrap gap-3 relative">
               <Button
                 variant="outline"
-                className="gap-2 border-amber-500/50 hover:bg-amber-500/10"
+                className="gap-2 border-2 border-amber-500/40 hover:bg-amber-500/10 hover:border-amber-500/60 font-medium transition-all"
                 onClick={() => {
                   sendCommand(selectedDeviceId!, "OCULTAR_CAREGUARD", "com.careguard.app");
                   toast({
@@ -1016,11 +1075,11 @@ export default function Dashboard() {
                 data-testid="button-hide-careguard"
               >
                 <HideIcon className="h-4 w-4" />
-                Ocultar App CareGuard
+                Ocultar App
               </Button>
               <Button
                 variant="outline"
-                className="gap-2 border-amber-500/50 hover:bg-amber-500/10"
+                className="gap-2 border-2 border-green-500/40 hover:bg-green-500/10 hover:border-green-500/60 text-green-700 font-medium transition-all"
                 onClick={() => {
                   sendCommand(selectedDeviceId!, "MOSTRAR_CAREGUARD", "com.careguard.app");
                   toast({
@@ -1031,11 +1090,10 @@ export default function Dashboard() {
                 data-testid="button-show-careguard"
               >
                 <Eye className="h-4 w-4" />
-                Mostrar App CareGuard
+                Mostrar App
               </Button>
               <Button
-                variant="destructive"
-                className="gap-2"
+                className="gap-2 gradient-danger text-white font-medium shadow-md hover:opacity-90 transition-opacity"
                 onClick={() => {
                   if (window.confirm("¿Está seguro de desinstalar CareGuard de este dispositivo? Perderá el control del dispositivo.")) {
                     sendCommand(selectedDeviceId!, "DESINSTALAR_CAREGUARD", "com.careguard.app");
@@ -1049,7 +1107,7 @@ export default function Dashboard() {
                 data-testid="button-uninstall-careguard"
               >
                 <Trash2 className="h-4 w-4" />
-                Desinstalar CareGuard
+                Desinstalar
               </Button>
             </CardContent>
           </Card>
