@@ -16,6 +16,7 @@ import android.os.BatteryManager
 import android.os.Binder
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.util.Base64
 import android.util.Log
@@ -67,6 +68,7 @@ class GuardianService : Service() {
     private var currentLocation: LocationInfo? = null
     private var screenCaptureResultCode: Int = 0
     private var screenCaptureData: Intent? = null
+    private var wakeLock: PowerManager.WakeLock? = null
     
     val connectionState: StateFlow<ConnectionState>
         get() = webSocketManager.connectionState
@@ -89,9 +91,42 @@ class GuardianService : Service() {
         webRTCManager = WebRTCManager(this, webSocketManager)
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         
+        // Acquire wake lock to keep CPU running when screen is off
+        acquireWakeLock()
+        
         setupWebSocketCallbacks()
         
         registerBatteryReceiver()
+    }
+    
+    private fun acquireWakeLock() {
+        try {
+            val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+            wakeLock = powerManager.newWakeLock(
+                PowerManager.PARTIAL_WAKE_LOCK,
+                "CareGuard::GuardianWakeLock"
+            ).apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+            Log.d(TAG, "Wake lock acquired - service will run with screen off")
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to acquire wake lock", e)
+        }
+    }
+    
+    private fun releaseWakeLock() {
+        try {
+            wakeLock?.let {
+                if (it.isHeld) {
+                    it.release()
+                    Log.d(TAG, "Wake lock released")
+                }
+            }
+            wakeLock = null
+        } catch (e: Exception) {
+            Log.e(TAG, "Error releasing wake lock", e)
+        }
     }
     
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -142,6 +177,9 @@ class GuardianService : Service() {
     override fun onDestroy() {
         super.onDestroy()
         Log.d(TAG, "Service destroyed")
+        
+        // Release wake lock
+        releaseWakeLock()
         
         scope.cancel()
         webSocketManager.disconnect()
