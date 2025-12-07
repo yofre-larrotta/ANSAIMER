@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.view.View
@@ -276,7 +277,44 @@ class MainActivity : AppCompatActivity() {
     
     private fun proceedAfterPermissions() {
         updateUI()
+        requestBatteryOptimizationExemption()
         handleDeepLink(intent)
+    }
+    
+    private fun requestBatteryOptimizationExemption() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val powerManager = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val packageName = packageName
+            
+            if (!powerManager.isIgnoringBatteryOptimizations(packageName)) {
+                AlertDialog.Builder(this)
+                    .setTitle("Optimización de Batería")
+                    .setMessage("Para que CareGuard funcione correctamente con la pantalla apagada, necesita estar excluido de la optimización de batería. Esto permite que el servicio siga funcionando en segundo plano.")
+                    .setPositiveButton("Configurar") { _, _ ->
+                        try {
+                            val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                data = Uri.parse("package:$packageName")
+                            }
+                            startActivity(intent)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Error opening battery optimization settings", e)
+                            try {
+                                val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                startActivity(intent)
+                            } catch (e2: Exception) {
+                                Log.e(TAG, "Error opening battery settings", e2)
+                                Toast.makeText(this, "Por favor, desactiva la optimización de batería manualmente en Ajustes", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                    .setNegativeButton("Omitir") { _, _ ->
+                        Log.d(TAG, "Battery optimization exemption skipped")
+                    }
+                    .show()
+            } else {
+                Log.d(TAG, "Battery optimization already disabled for this app")
+            }
+        }
     }
     
     private fun showPermissionDeniedDialog() {

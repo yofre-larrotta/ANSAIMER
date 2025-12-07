@@ -46,6 +46,7 @@ class WebSocketManager(
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var currentReconnectDelay = INITIAL_RECONNECT_DELAY_MS
     private var reconnectAttempts = 0
+    private var currentUrl: String? = null
     
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     val connectionState: StateFlow<ConnectionState> = _connectionState
@@ -63,6 +64,7 @@ class WebSocketManager(
             return
         }
         
+        currentUrl = serverUrl
         _connectionState.value = ConnectionState.CONNECTING
         
         val wsUrl = serverUrl
@@ -343,6 +345,29 @@ class WebSocketManager(
         
         send(message)
         Log.e(TAG, "Stream error sent: $errorMessage")
+    }
+    
+    fun sendPing() {
+        val deviceId = preferencesManager.deviceId ?: return
+        
+        val message = buildString {
+            append("{")
+            append("\"tipo\":\"ping\",")
+            append("\"deviceId\":\"$deviceId\",")
+            append("\"timestamp\":${System.currentTimeMillis()}")
+            append("}")
+        }
+        
+        val success = send(message)
+        if (!success) {
+            Log.w(TAG, "Ping failed - connection may be dead")
+            _connectionState.value = ConnectionState.DISCONNECTED
+            // Trigger reconnection
+            scope.launch {
+                delay(1000)
+                connect(currentUrl ?: return@launch)
+            }
+        }
     }
     
     private fun send(message: String): Boolean {

@@ -9,6 +9,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.ComponentName
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.Uri
@@ -69,6 +73,8 @@ class GuardianService : Service() {
     private var screenCaptureResultCode: Int = 0
     private var screenCaptureData: Intent? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var isScreenOn = true
     
     val connectionState: StateFlow<ConnectionState>
         get() = webSocketManager.connectionState
@@ -94,9 +100,30 @@ class GuardianService : Service() {
         // Acquire wake lock to keep CPU running when screen is off
         acquireWakeLock()
         
+        // Register receivers for screen state and network changes
+        registerScreenReceiver()
+        registerNetworkCallback()
+        
         setupWebSocketCallbacks()
         
         registerBatteryReceiver()
+        
+        // Start keep-alive ping mechanism
+        startKeepAlive()
+    }
+    
+    private fun startKeepAlive() {
+        scope.launch {
+            while (isActive) {
+                delay(30000) // Every 30 seconds
+                if (webSocketManager.connectionState.value == ConnectionState.CONNECTED) {
+                    webSocketManager.sendPing()
+                } else if (preferencesManager.isPaired) {
+                    Log.d(TAG, "Keep-alive: Connection lost, attempting reconnect")
+                    connectToServer()
+                }
+            }
+        }
     }
     
     private fun acquireWakeLock() {
@@ -126,6 +153,110 @@ class GuardianService : Service() {
             wakeLock = null
         } catch (e: Exception) {
             Log.e(TAG, "Error releasing wake lock", e)
+        }
+    }
+    
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    Log.d(TAG, "Screen turned OFF - maintaining connection")
+                    isScreenOn = false
+                    // Ensure wake lock is held
+                    if (wakeLock?.isHeld != true) {
+                        acquireWakeLock()
+                    }
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    Log.d(TAG, "Screen turned ON")
+                    isScreenOn = true
+                    // Reconnect if disconnected
+                    scope.launch {
+                        delay(500)
+                        if (webSocketManager.connectionState.value != ConnectionState.CONNECTED) {
+                            Log.d(TAG, "Reconnecting after screen on")
+                            connectToServer()
+                        }
+                    }
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    Log.d(TAG, "Device unlocked - checking connection")
+                    scope.launch {
+                        if (webSocketManager.connectionState.value != ConnectionState.CONNECTED) {
+                            connectToServer()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    
+    private fun registerScreenReceiver() {
+        try {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                registerReceiver(screenReceiver, filter)
+            }
+            Log.d(TAG, "Screen receiver registered")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error registering screen receiver", e)
+        }
+    }
+    
+    private fun registerNetworkCallback() {
+        try {
+            val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            
+            networkCallback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    Log.d(TAG, "Network available - checking connection")
+                    scope.launch {
+                        delay(1000) // Wait for network to stabilize
+                        if (webSocketManager.connectionState.value != ConnectionState.CONNECTED) {
+                            Log.d(TAG, "Reconnecting after network available")
+                            connectToServer()
+                        }
+                    }
+                }
+                
+                override fun onLost(network: Network) {
+                    Log.d(TAG, "Network lost")
+                }
+                
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    val hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    val isValidated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    Log.d(TAG, "Network capabilities changed: internet=$hasInternet, validated=$isValidated")
+                }
+            }
+            
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            
+            connectivityManager.registerNetworkCallback(request, networkCallback!!)
+            Log.d(TAG, "Network callback registered")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error registering network callback", e)
+        }
+    }
+    
+    private fun unregisterNetworkCallback() {
+        try {
+            networkCallback?.let {
+                val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                connectivityManager.unregisterNetworkCallback(it)
+                Log.d(TAG, "Network callback unregistered")
+            }
+            networkCallback = null
+        } catch (e: Exception) {
+            Log.e(TAG, "Error unregistering network callback", e)
         }
     }
     
@@ -181,6 +312,9 @@ class GuardianService : Service() {
         // Release wake lock
         releaseWakeLock()
         
+        // Unregister network callback
+        unregisterNetworkCallback()
+        
         scope.cancel()
         webSocketManager.disconnect()
         streamingManager.release()
@@ -189,7 +323,13 @@ class GuardianService : Service() {
         try {
             unregisterReceiver(batteryReceiver)
         } catch (e: Exception) {
-            Log.e(TAG, "Error unregistering receiver", e)
+            Log.e(TAG, "Error unregistering battery receiver", e)
+        }
+        
+        try {
+            unregisterReceiver(screenReceiver)
+        } catch (e: Exception) {
+            Log.e(TAG, "Error unregistering screen receiver", e)
         }
     }
     
