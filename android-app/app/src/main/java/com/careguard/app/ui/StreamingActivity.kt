@@ -59,7 +59,7 @@ class StreamingActivity : AppCompatActivity() {
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             val binder = service as? GuardianService.LocalBinder
-            guardianService = binder?.getService()
+            guardianService = binder?.service
             serviceBound = true
             Log.d(TAG, "Service connected, starting camera from activity context")
             
