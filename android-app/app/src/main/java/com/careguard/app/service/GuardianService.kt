@@ -382,7 +382,14 @@ class GuardianService : Service() {
                 Log.d(TAG, "Stream start requested: type=$streamType, sessionId=$sessionId, camera=$cameraFacing")
                 when (streamType) {
                     "camera" -> {
-                        Log.d(TAG, "Launching StreamingActivity to enable camera access on Android 15")
+                        // Stop any existing stream and finish old activity before starting new camera session
+                        if (streamingManager.getCurrentSessionId() != null) {
+                            Log.d(TAG, "Stopping existing stream before starting new camera session")
+                            streamingManager.stopStream()
+                            StreamingActivity.finishStreaming()
+                            delay(200) // Brief delay to ensure cleanup
+                        }
+                        Log.d(TAG, "Launching StreamingActivity to enable camera access on Android 14+")
                         StreamingActivity.start(this@GuardianService, streamType, sessionId, cameraFacing)
                     }
                     "screen" -> {
@@ -414,7 +421,21 @@ class GuardianService : Service() {
         
         webSocketManager.onCameraSwitchRequested = { cameraFacing ->
             Log.d(TAG, "Camera switch requested: $cameraFacing")
-            streamingManager.switchCamera(cameraFacing)
+            // Check if StreamingActivity is active - if not, we need to relaunch it
+            if (StreamingActivity.isActive()) {
+                // Activity is still in foreground, can switch directly
+                streamingManager.switchCamera(cameraFacing)
+                // Update the activity UI indicator
+                StreamingActivity.switchCamera(cameraFacing)
+            } else {
+                // Activity is gone or in background - need to restart with new camera
+                Log.d(TAG, "StreamingActivity not active, relaunching for camera switch")
+                val currentSession = streamingManager.getCurrentSessionId()
+                if (currentSession != null) {
+                    streamingManager.stopStream()
+                    StreamingActivity.start(this@GuardianService, "camera", currentSession, cameraFacing)
+                }
+            }
         }
         
         webSocketManager.onWebRTCSignal = { sessionId, signalType, payload ->

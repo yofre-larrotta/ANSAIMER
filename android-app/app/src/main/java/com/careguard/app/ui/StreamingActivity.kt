@@ -4,14 +4,18 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.Log
+import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.careguard.app.service.GuardianService
@@ -29,10 +33,14 @@ class StreamingActivity : AppCompatActivity() {
         @Volatile
         var onActivityReady: (() -> Unit)? = null
         
+        @Volatile
+        var currentCameraFacing: String = "back"
+        
         fun isActive(): Boolean = instance != null
         
         fun start(context: Context, streamType: String, sessionId: String, cameraFacing: String = "back") {
             Log.d(TAG, "Starting StreamingActivity for $streamType")
+            currentCameraFacing = cameraFacing
             val intent = Intent(context, StreamingActivity::class.java).apply {
                 putExtra(EXTRA_STREAM_TYPE, streamType)
                 putExtra(EXTRA_SESSION_ID, sessionId)
@@ -50,11 +58,17 @@ class StreamingActivity : AppCompatActivity() {
                 it.finishAndRemoveTask()
             }
         }
+        
+        fun switchCamera(facing: String) {
+            currentCameraFacing = facing
+            instance?.updateCameraIndicator()
+        }
     }
     
     private val handler = Handler(Looper.getMainLooper())
     private var guardianService: GuardianService? = null
     private var serviceBound = false
+    private var statusIndicator: TextView? = null
     
     private val serviceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -91,19 +105,59 @@ class StreamingActivity : AppCompatActivity() {
             )
         }
         
-        window.decorView.systemUiVisibility = (
-            View.SYSTEM_UI_FLAG_FULLSCREEN or
-            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
-            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-        )
-        
-        val view = View(this).apply {
-            setBackgroundColor(0x00000000)
+        // Create a minimal UI with streaming status indicator
+        val container = FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor("#80000000")) // Semi-transparent dark background
         }
-        setContentView(view)
+        
+        // Status indicator at top
+        statusIndicator = TextView(this).apply {
+            text = "📹 Transmitiendo cámara..."
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(32, 16, 32, 16)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#E53935"))
+                cornerRadius = 24f
+            }
+        }
+        
+        val indicatorParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            topMargin = 48
+        }
+        container.addView(statusIndicator, indicatorParams)
+        
+        // Info text at center
+        val infoText = TextView(this).apply {
+            text = "CareGuard está transmitiendo.\nNo cierre esta pantalla."
+            setTextColor(Color.WHITE)
+            textSize = 16f
+            gravity = Gravity.CENTER
+        }
+        val infoParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = Gravity.CENTER
+        }
+        container.addView(infoText, infoParams)
+        
+        setContentView(container)
         
         Intent(this, GuardianService::class.java).also { intent ->
             bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+        }
+    }
+    
+    private fun updateCameraIndicator() {
+        handler.post {
+            val cameraName = if (currentCameraFacing == "front") "frontal" else "trasera"
+            statusIndicator?.text = "📹 Transmitiendo cámara $cameraName..."
         }
     }
     
@@ -125,12 +179,9 @@ class StreamingActivity : AppCompatActivity() {
         handler.postDelayed({
             Log.d(TAG, "Now starting camera after foreground delay")
             guardianService?.startCameraStreamFromActivity(sessionId, cameraFacing)
-            
-            // Move to background after camera has time to initialize and start sending frames
-            handler.postDelayed({
-                Log.d(TAG, "Moving activity to background after camera started")
-                moveTaskToBack(true)
-            }, 3000) // Wait 3 seconds for camera to initialize
+            // NOTE: We do NOT move to background - Android 14+ requires foreground activity for camera access
+            // The activity will stay in foreground with a transparent/minimal UI during streaming
+            Log.d(TAG, "StreamingActivity staying in foreground for continuous camera access")
         }, 500) // Wait 500ms for activity to be fully foreground
     }
     

@@ -61,10 +61,13 @@ class StreamingManager(
     private var streamingJob: Job? = null
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     
+    fun getCurrentSessionId(): String? = currentSessionId
+    
     fun startCameraStream(sessionId: String, cameraFacing: String = "back") {
+        // If already streaming, stop first to allow restart
         if (isStreaming.get()) {
-            Log.w(TAG, "Already streaming, stop first")
-            return
+            Log.d(TAG, "Already streaming, stopping to restart with new session")
+            stopStream()
         }
         
         Log.d(TAG, "Starting camera stream for session: $sessionId, facing: $cameraFacing")
