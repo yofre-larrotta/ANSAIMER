@@ -25,10 +25,21 @@ CareGuard is a comprehensive parental control system designed to monitor and man
 - **Force Reconnect** - Admin can force connected devices to reconnect; offline devices will auto-reconnect when internet is available
 
 ### Real-time Monitoring
-- **Screen Viewing** - See the device screen in real-time
-- **Camera Access** - View through the device camera to check location
-- **Microphone Access** - Listen to the device surroundings
+- **Screen Viewing** - See the device screen in real-time (JPEG-over-WebSocket)
+- **Camera Access** - View through the device camera using WebRTC (with audio)
+  - Supports front/back camera switching
+  - Uses Camera2 API with Camera1 fallback
+  - Includes automatic audio track for environment listening
+- **Microphone Access** - Listen to the device surroundings via WebRTC
 - **Gallery Access** - View photos stored on the device
+
+### Streaming Architecture
+- **Camera Streaming**: Uses WebRTC with org.webrtc library for stability
+  - Automatic bandwidth adaptation and congestion control
+  - Built-in reconnection handling via ICE
+  - Combined video + audio stream
+- **Screen Streaming**: Uses JPEG-over-WebSocket (Android MediaProjection limitation)
+- **Microphone Streaming**: Uses WebRTC audio-only stream
 
 ### Activity Logging
 - All actions are logged with timestamps

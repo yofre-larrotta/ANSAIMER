@@ -56,6 +56,7 @@ export default function StreamPage() {
   const [lastFrameTime, setLastFrameTime] = useState<number>(0);
   const [cameraFacing, setCameraFacing] = useState<'front' | 'back'>('back');
   const [audioActive, setAudioActive] = useState(false);
+  const [webrtcVideoActive, setWebrtcVideoActive] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -101,8 +102,20 @@ export default function StreamPage() {
     peerConnectionRef.current = pc;
     
     pc.ontrack = (event) => {
-      console.log("Received remote track:", event.track.kind);
+      console.log("Received remote track:", event.track.kind, "activeStream:", activeStreamRef.current);
+      
+      if (event.track.kind === 'video' && videoRef.current) {
+        console.log("Setting up video track for WebRTC stream");
+        const stream = new MediaStream([event.track]);
+        videoRef.current.srcObject = stream;
+        videoRef.current.play().catch(err => console.error("Video play error:", err));
+        setConnectionStatus('connected');
+        setIsStreaming(true);
+        setWebrtcVideoActive(true);
+      }
+      
       if (event.track.kind === 'audio' && audioRef.current) {
+        console.log("Setting up audio track for WebRTC stream");
         const stream = new MediaStream([event.track]);
         audioRef.current.srcObject = stream;
         audioRef.current.play().catch(err => console.error("Audio play error:", err));
@@ -214,6 +227,10 @@ export default function StreamPage() {
             setCurrentSessionId(null);
             setFrameData(null);
             setAudioActive(false);
+            setWebrtcVideoActive(false);
+            if (videoRef.current) {
+              videoRef.current.srcObject = null;
+            }
             if (peerConnectionRef.current) {
               peerConnectionRef.current.close();
               peerConnectionRef.current = null;
@@ -374,6 +391,11 @@ export default function StreamPage() {
     setFrameData(null);
     setCurrentSessionId(null);
     setAudioActive(false);
+    setWebrtcVideoActive(false);
+    
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
     
     if (peerConnectionRef.current) {
       peerConnectionRef.current.close();
@@ -612,6 +634,19 @@ export default function StreamPage() {
                       </p>
                       <audio ref={audioRef} autoPlay playsInline />
                     </div>
+                  ) : webrtcVideoActive ? (
+                    <>
+                      <video 
+                        ref={videoRef}
+                        autoPlay 
+                        playsInline
+                        muted={false}
+                        className="w-full h-full object-contain"
+                      />
+                      {activeStream === 'camera' && (
+                        <audio ref={audioRef} autoPlay playsInline className="hidden" />
+                      )}
+                    </>
                   ) : frameData ? (
                     <>
                       <img 

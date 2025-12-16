@@ -81,8 +81,9 @@ class GuardianService : Service() {
     
     fun startCameraStreamFromActivity(sessionId: String, cameraFacing: String) {
         Log.d(TAG, "Starting camera stream from activity context: session=$sessionId, facing=$cameraFacing")
-        streamingManager.startCameraStream(sessionId, cameraFacing)
-        webRTCManager.startMicrophoneStream(sessionId)
+        // Use WebRTC for camera streaming (more stable than JPEG-over-WebSocket)
+        webRTCManager.initialize()
+        webRTCManager.startCameraStream(sessionId, cameraFacing)
     }
     
     fun getService(): GuardianService = this
@@ -414,6 +415,7 @@ class GuardianService : Service() {
         }
         
         webSocketManager.onStreamStopRequested = { _ ->
+            Log.d(TAG, "Stream stop requested")
             streamingManager.stopStream()
             webRTCManager.stopStream()
             StreamingActivity.finishStreaming()
@@ -421,20 +423,16 @@ class GuardianService : Service() {
         
         webSocketManager.onCameraSwitchRequested = { cameraFacing ->
             Log.d(TAG, "Camera switch requested: $cameraFacing")
-            // Check if StreamingActivity is active - if not, we need to relaunch it
-            if (StreamingActivity.isActive()) {
-                // Activity is still in foreground, can switch directly
+            // Use WebRTC camera switching (more reliable)
+            if (webRTCManager.isCurrentlyStreaming()) {
+                webRTCManager.switchCamera(cameraFacing)
+                StreamingActivity.switchCamera(cameraFacing)
+            } else if (StreamingActivity.isActive()) {
+                // Fallback to StreamingManager if WebRTC not streaming
                 streamingManager.switchCamera(cameraFacing)
-                // Update the activity UI indicator
                 StreamingActivity.switchCamera(cameraFacing)
             } else {
-                // Activity is gone or in background - need to restart with new camera
-                Log.d(TAG, "StreamingActivity not active, relaunching for camera switch")
-                val currentSession = streamingManager.getCurrentSessionId()
-                if (currentSession != null) {
-                    streamingManager.stopStream()
-                    StreamingActivity.start(this@GuardianService, "camera", currentSession, cameraFacing)
-                }
+                Log.w(TAG, "No active streaming, cannot switch camera")
             }
         }
         
