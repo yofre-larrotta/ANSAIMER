@@ -11,6 +11,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.*
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 enum class ConnectionState {
     DISCONNECTED,
@@ -25,9 +27,11 @@ class WebSocketManager(
     companion object {
         private const val TAG = "WebSocketManager"
         private const val INITIAL_RECONNECT_DELAY_MS = 1000L
-        private const val MAX_RECONNECT_DELAY_MS = 60000L
-        private const val RECONNECT_BACKOFF_MULTIPLIER = 2.0
-        private const val PING_INTERVAL_MS = 30000L
+        private const val MAX_RECONNECT_DELAY_MS = 30000L
+        private const val RECONNECT_BACKOFF_MULTIPLIER = 1.5
+        private const val PING_INTERVAL_MS = 20000L
+        private const val PONG_TIMEOUT_MS = 10000L
+        private const val MAX_MESSAGE_SIZE = 5 * 1024 * 1024L
     }
     
     private val json = Json { 
@@ -38,7 +42,9 @@ class WebSocketManager(
     private val client = OkHttpClient.Builder()
         .pingInterval(PING_INTERVAL_MS, TimeUnit.MILLISECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .connectTimeout(15, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
         .build()
     
     private var webSocket: WebSocket? = null
@@ -51,16 +57,26 @@ class WebSocketManager(
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     val connectionState: StateFlow<ConnectionState> = _connectionState
     
+    private val isConnecting = AtomicBoolean(false)
+    private val lastPongReceived = AtomicLong(System.currentTimeMillis())
+    private val lastMessageSent = AtomicLong(0)
+    private var healthCheckJob: Job? = null
+    
     var onCommandReceived: ((ServerCommand) -> Unit)? = null
-    var onStreamStartRequested: ((String, String, String) -> Unit)? = null // sessionId, streamType, cameraFacing
+    var onStreamStartRequested: ((String, String, String) -> Unit)? = null
     var onStreamStopRequested: ((String) -> Unit)? = null
-    var onCameraSwitchRequested: ((String) -> Unit)? = null // cameraFacing
+    var onCameraSwitchRequested: ((String) -> Unit)? = null
     var onWebRTCSignal: ((String, String, String) -> Unit)? = null
     var onPairingSuccess: (() -> Unit)? = null
     
     fun connect(serverUrl: String) {
-        if (_connectionState.value == ConnectionState.CONNECTING || 
-            _connectionState.value == ConnectionState.CONNECTED) {
+        if (isConnecting.getAndSet(true)) {
+            Log.d(TAG, "Already connecting, skipping")
+            return
+        }
+        
+        if (_connectionState.value == ConnectionState.CONNECTED) {
+            isConnecting.set(false)
             return
         }
         
@@ -76,15 +92,26 @@ class WebSocketManager(
         
         val request = Request.Builder()
             .url(wsUrl)
+            .header("Connection", "Upgrade")
+            .header("Upgrade", "websocket")
             .build()
+        
+        try {
+            webSocket?.cancel()
+            webSocket = null
+        } catch (e: Exception) {
+            Log.e(TAG, "Error cancelling old WebSocket", e)
+        }
         
         webSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 Log.d(TAG, "WebSocket connected after $reconnectAttempts attempts")
                 _connectionState.value = ConnectionState.CONNECTED
+                isConnecting.set(false)
                 
                 currentReconnectDelay = INITIAL_RECONNECT_DELAY_MS
                 reconnectAttempts = 0
+                lastPongReceived.set(System.currentTimeMillis())
                 
                 val deviceId = preferencesManager.deviceId
                 val token = preferencesManager.pairingToken
@@ -94,10 +121,17 @@ class WebSocketManager(
                 }
                 
                 sendReconnectionConfirmation()
+                startHealthCheck()
             }
             
             override fun onMessage(webSocket: WebSocket, text: String) {
-                Log.d(TAG, "Received: $text")
+                lastPongReceived.set(System.currentTimeMillis())
+                
+                if (text.length < 1000) {
+                    Log.d(TAG, "Received: $text")
+                } else {
+                    Log.d(TAG, "Received large message: ${text.length} chars")
+                }
                 handleMessage(text)
             }
             
@@ -108,16 +142,48 @@ class WebSocketManager(
             
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 Log.d(TAG, "WebSocket closed: $code $reason")
+                isConnecting.set(false)
                 _connectionState.value = ConnectionState.DISCONNECTED
+                stopHealthCheck()
                 scheduleReconnect()
             }
             
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                Log.e(TAG, "WebSocket error", t)
+                Log.e(TAG, "WebSocket error: ${t.message}")
+                isConnecting.set(false)
                 _connectionState.value = ConnectionState.DISCONNECTED
+                stopHealthCheck()
                 scheduleReconnect()
             }
         })
+    }
+    
+    private fun startHealthCheck() {
+        stopHealthCheck()
+        healthCheckJob = scope.launch {
+            while (isActive) {
+                delay(PONG_TIMEOUT_MS)
+                val timeSinceLastPong = System.currentTimeMillis() - lastPongReceived.get()
+                if (timeSinceLastPong > PING_INTERVAL_MS + PONG_TIMEOUT_MS) {
+                    Log.w(TAG, "Health check failed: no activity for ${timeSinceLastPong}ms")
+                    _connectionState.value = ConnectionState.DISCONNECTED
+                    try {
+                        webSocket?.cancel()
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error cancelling unhealthy WebSocket", e)
+                    }
+                    webSocket = null
+                    stopHealthCheck()
+                    scheduleReconnect()
+                    break
+                }
+            }
+        }
+    }
+    
+    private fun stopHealthCheck() {
+        healthCheckJob?.cancel()
+        healthCheckJob = null
     }
     
     private fun handleMessage(text: String) {
@@ -135,6 +201,14 @@ class WebSocketManager(
                 return
             }
             
+            if (status == "error") {
+                val code = jsonObject["code"]?.jsonPrimitive?.content
+                if (code == "DEVICE_NOT_FOUND") {
+                    Log.w(TAG, "Device not found on server - may need re-pairing")
+                }
+                return
+            }
+            
             val tipo = jsonObject["tipo"]?.jsonPrimitive?.content
             if (tipo != null) {
                 when (tipo) {
@@ -144,6 +218,10 @@ class WebSocketManager(
                     }
                     "actualizacion" -> {
                         Log.d(TAG, "Received update from server")
+                        return
+                    }
+                    "pong" -> {
+                        lastPongReceived.set(System.currentTimeMillis())
                         return
                     }
                 }
@@ -193,7 +271,7 @@ class WebSocketManager(
                 }
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to parse message: $text", e)
+            Log.e(TAG, "Failed to parse message: ${text.take(200)}", e)
         }
     }
     
@@ -212,6 +290,7 @@ class WebSocketManager(
                 .toLong()
                 .coerceAtMost(MAX_RECONNECT_DELAY_MS)
             
+            isConnecting.set(false)
             val serverUrl = preferencesManager.serverUrl
             if (serverUrl != null) {
                 _connectionState.value = ConnectionState.DISCONNECTED
@@ -223,8 +302,32 @@ class WebSocketManager(
     fun forceReconnect() {
         Log.d(TAG, "Force reconnect requested")
         reconnectJob?.cancel()
-        webSocket?.close(1000, "Force reconnect")
+        stopHealthCheck()
+        try {
+            webSocket?.cancel()
+        } catch (e: Exception) {
+            Log.e(TAG, "Error cancelling WebSocket during force reconnect", e)
+        }
         webSocket = null
+        currentReconnectDelay = INITIAL_RECONNECT_DELAY_MS
+        reconnectAttempts = 0
+        isConnecting.set(false)
+        _connectionState.value = ConnectionState.DISCONNECTED
+        
+        val serverUrl = preferencesManager.serverUrl
+        if (serverUrl != null) {
+            scope.launch {
+                delay(500)
+                connect(serverUrl)
+            }
+        }
+    }
+    
+    fun reconnectNow() {
+        if (_connectionState.value == ConnectionState.CONNECTED) return
+        Log.d(TAG, "Immediate reconnect requested")
+        reconnectJob?.cancel()
+        isConnecting.set(false)
         currentReconnectDelay = INITIAL_RECONNECT_DELAY_MS
         reconnectAttempts = 0
         _connectionState.value = ConnectionState.DISCONNECTED
@@ -250,7 +353,13 @@ class WebSocketManager(
     
     fun disconnect() {
         reconnectJob?.cancel()
-        webSocket?.close(1000, "Client disconnect")
+        stopHealthCheck()
+        isConnecting.set(false)
+        try {
+            webSocket?.close(1000, "Client disconnect")
+        } catch (e: Exception) {
+            Log.e(TAG, "Error closing WebSocket", e)
+        }
         webSocket = null
         _connectionState.value = ConnectionState.DISCONNECTED
     }
@@ -283,13 +392,42 @@ class WebSocketManager(
     fun sendGallerySync(items: List<MediaItem>, total: Int) {
         val deviceId = preferencesManager.deviceId ?: return
         
-        val message = GaleriaSyncMessage(
-            deviceId = deviceId,
-            items = items,
-            total = total
-        )
+        val chunkSize = 10
+        val chunks = items.chunked(chunkSize)
         
-        send(json.encodeToString(message))
+        if (chunks.isEmpty()) {
+            val message = GaleriaSyncMessage(
+                deviceId = deviceId,
+                items = emptyList(),
+                total = 0
+            )
+            send(json.encodeToString(message))
+            return
+        }
+        
+        for ((index, chunk) in chunks.withIndex()) {
+            val message = GaleriaSyncMessage(
+                deviceId = deviceId,
+                items = chunk,
+                total = total
+            )
+            
+            val success = send(json.encodeToString(message))
+            if (!success) {
+                Log.w(TAG, "Gallery sync chunk $index failed, stopping")
+                break
+            }
+            
+            if (index < chunks.size - 1) {
+                try {
+                    Thread.sleep(100)
+                } catch (e: InterruptedException) {
+                    break
+                }
+            }
+        }
+        
+        Log.d(TAG, "Gallery sync sent: ${items.size} items in ${chunks.size} chunks")
     }
     
     fun sendDeviceInfo(batteryLevel: Int, isCharging: Boolean, location: LocationInfo?) {
@@ -315,7 +453,10 @@ class WebSocketManager(
             payload = payload
         )
         
-        send(json.encodeToString(message))
+        val success = send(json.encodeToString(message))
+        if (!success) {
+            Log.e(TAG, "Failed to send WebRTC signal: $signalType")
+        }
     }
     
     fun sendStreamFrame(sessionId: String, frameData: String, streamType: String) {
@@ -362,11 +503,8 @@ class WebSocketManager(
         if (!success) {
             Log.w(TAG, "Ping failed - connection may be dead")
             _connectionState.value = ConnectionState.DISCONNECTED
-            // Trigger reconnection
-            scope.launch {
-                delay(1000)
-                connect(currentUrl ?: return@launch)
-            }
+            stopHealthCheck()
+            scheduleReconnect()
         }
     }
     
@@ -381,12 +519,37 @@ class WebSocketManager(
         
         val success = send(json.encodeToString(sosMessage))
         Log.d(TAG, "SOS Alert sent: success=$success")
+        
+        if (!success) {
+            scope.launch {
+                delay(2000)
+                if (_connectionState.value == ConnectionState.CONNECTED) {
+                    val retry = send(json.encodeToString(sosMessage))
+                    Log.d(TAG, "SOS Alert retry: success=$retry")
+                }
+            }
+        }
+    }
+    
+    fun isConnected(): Boolean {
+        return _connectionState.value == ConnectionState.CONNECTED && 
+               webSocket != null
     }
     
     private fun send(message: String): Boolean {
         return try {
-            val result = webSocket?.send(message) ?: false
-            // Don't log large messages (frames) to avoid performance issues
+            val ws = webSocket
+            if (ws == null) {
+                Log.w(TAG, "WebSocket is null, cannot send")
+                return false
+            }
+            
+            if (message.length > MAX_MESSAGE_SIZE) {
+                Log.w(TAG, "Message too large (${message.length} bytes), skipping")
+                return false
+            }
+            
+            val result = ws.send(message)
             if (message.length < 500) {
                 Log.d(TAG, "Sent message: $message, success: $result")
             } else {
@@ -395,6 +558,7 @@ class WebSocketManager(
             if (!result) {
                 Log.w(TAG, "WebSocket send returned false - connection may be closed")
             }
+            lastMessageSent.set(System.currentTimeMillis())
             result
         } catch (e: Exception) {
             Log.e(TAG, "Failed to send message", e)

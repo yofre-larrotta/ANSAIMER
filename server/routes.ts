@@ -60,8 +60,13 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // WebSocket server for all connections
-  const wss = new WebSocketServer({ server: httpServer, path: "/ws" });
+  // WebSocket server for all connections with increased payload size
+  const wss = new WebSocketServer({ 
+    server: httpServer, 
+    path: "/ws",
+    maxPayload: 10 * 1024 * 1024, // 10MB max payload for gallery data
+    perMessageDeflate: false, // Disable compression for lower latency
+  });
 
   wss.on("connection", async (ws: WebSocket, req) => {
     let deviceId: string | null = null;
@@ -385,6 +390,34 @@ export async function registerRoutes(
             event: "deviceInfoUpdated",
             devices,
           });
+        }
+
+        // Ping from device - respond with pong to keep connection alive
+        if (message.tipo === "ping") {
+          const currentDeviceId = message.deviceId || deviceId;
+          if (currentDeviceId) {
+            // Update device connection mapping
+            if (!deviceId) {
+              deviceId = currentDeviceId;
+              deviceConnections.set(currentDeviceId, ws);
+            }
+            // Update last seen
+            await storage.updateDeviceConnection(currentDeviceId, true);
+          }
+          ws.send(JSON.stringify({ tipo: "pong", timestamp: Date.now() }));
+          return;
+        }
+
+        // Stream error from device
+        if (message.tipo === "streamError") {
+          const currentDeviceId = message.deviceId || deviceId;
+          broadcastToWebPanels({
+            tipo: "streamError",
+            deviceId: currentDeviceId,
+            sessionId: message.sessionId,
+            error: message.error,
+          });
+          return;
         }
 
         // SOS alert from device

@@ -45,6 +45,8 @@ class GuardianService : Service() {
         private const val TAG = "GuardianService"
         private const val LOCATION_INTERVAL = 60000L
         private const val DEVICE_INFO_INTERVAL = 30000L
+        private const val KEEP_ALIVE_INTERVAL = 25000L
+        private const val CONNECTION_CHECK_INTERVAL = 15000L
         
         fun start(context: Context) {
             val intent = Intent(context, GuardianService::class.java)
@@ -75,13 +77,13 @@ class GuardianService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var isScreenOn = true
+    private var hasNetwork = true
     
     val connectionState: StateFlow<ConnectionState>
         get() = webSocketManager.connectionState
     
     fun startCameraStreamFromActivity(sessionId: String, cameraFacing: String) {
         Log.d(TAG, "Starting camera stream from activity context: session=$sessionId, facing=$cameraFacing")
-        // Use WebRTC for camera streaming (more stable than JPEG-over-WebSocket)
         webRTCManager.initialize()
         webRTCManager.startCameraStream(sessionId, cameraFacing)
     }
@@ -98,30 +100,36 @@ class GuardianService : Service() {
         webRTCManager = WebRTCManager(this, webSocketManager)
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
         
-        // Acquire wake lock to keep CPU running when screen is off
         acquireWakeLock()
-        
-        // Register receivers for screen state and network changes
         registerScreenReceiver()
         registerNetworkCallback()
-        
         setupWebSocketCallbacks()
-        
         registerBatteryReceiver()
-        
-        // Start keep-alive ping mechanism
         startKeepAlive()
+        startConnectionMonitor()
     }
     
     private fun startKeepAlive() {
         scope.launch {
             while (isActive) {
-                delay(30000) // Every 30 seconds
+                delay(KEEP_ALIVE_INTERVAL)
                 if (webSocketManager.connectionState.value == ConnectionState.CONNECTED) {
                     webSocketManager.sendPing()
-                } else if (preferencesManager.isPaired) {
-                    Log.d(TAG, "Keep-alive: Connection lost, attempting reconnect")
-                    connectToServer()
+                }
+            }
+        }
+    }
+    
+    private fun startConnectionMonitor() {
+        scope.launch {
+            while (isActive) {
+                delay(CONNECTION_CHECK_INTERVAL)
+                if (preferencesManager.isPaired && hasNetwork) {
+                    val state = webSocketManager.connectionState.value
+                    if (state != ConnectionState.CONNECTED && state != ConnectionState.CONNECTING) {
+                        Log.d(TAG, "Connection monitor: state=$state, reconnecting...")
+                        webSocketManager.reconnectNow()
+                    }
                 }
             }
         }
@@ -163,7 +171,6 @@ class GuardianService : Service() {
                 Intent.ACTION_SCREEN_OFF -> {
                     Log.d(TAG, "Screen turned OFF - maintaining connection")
                     isScreenOn = false
-                    // Ensure wake lock is held
                     if (wakeLock?.isHeld != true) {
                         acquireWakeLock()
                     }
@@ -171,12 +178,11 @@ class GuardianService : Service() {
                 Intent.ACTION_SCREEN_ON -> {
                     Log.d(TAG, "Screen turned ON")
                     isScreenOn = true
-                    // Reconnect if disconnected
                     scope.launch {
                         delay(500)
                         if (webSocketManager.connectionState.value != ConnectionState.CONNECTED) {
                             Log.d(TAG, "Reconnecting after screen on")
-                            connectToServer()
+                            webSocketManager.reconnectNow()
                         }
                     }
                 }
@@ -184,7 +190,7 @@ class GuardianService : Service() {
                     Log.d(TAG, "Device unlocked - checking connection")
                     scope.launch {
                         if (webSocketManager.connectionState.value != ConnectionState.CONNECTED) {
-                            connectToServer()
+                            webSocketManager.reconnectNow()
                         }
                     }
                 }
@@ -217,23 +223,33 @@ class GuardianService : Service() {
             networkCallback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     Log.d(TAG, "Network available - checking connection")
+                    hasNetwork = true
                     scope.launch {
-                        delay(1000) // Wait for network to stabilize
+                        delay(1500)
                         if (webSocketManager.connectionState.value != ConnectionState.CONNECTED) {
                             Log.d(TAG, "Reconnecting after network available")
-                            connectToServer()
+                            webSocketManager.reconnectNow()
                         }
                     }
                 }
                 
                 override fun onLost(network: Network) {
                     Log.d(TAG, "Network lost")
+                    hasNetwork = false
                 }
                 
                 override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                     val hasInternet = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                     val isValidated = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    hasNetwork = hasInternet && isValidated
                     Log.d(TAG, "Network capabilities changed: internet=$hasInternet, validated=$isValidated")
+                    
+                    if (hasNetwork && webSocketManager.connectionState.value != ConnectionState.CONNECTED) {
+                        scope.launch {
+                            delay(1000)
+                            webSocketManager.reconnectNow()
+                        }
+                    }
                 }
             }
             
@@ -286,7 +302,6 @@ class GuardianService : Service() {
         val notification = createNotification()
         
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            // Android 10+ requires explicit foreground service types
             val serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
@@ -310,10 +325,7 @@ class GuardianService : Service() {
         super.onDestroy()
         Log.d(TAG, "Service destroyed")
         
-        // Release wake lock
         releaseWakeLock()
-        
-        // Unregister network callback
         unregisterNetworkCallback()
         
         scope.cancel()
@@ -332,6 +344,11 @@ class GuardianService : Service() {
         } catch (e: Exception) {
             Log.e(TAG, "Error unregistering screen receiver", e)
         }
+    }
+    
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        Log.d(TAG, "Task removed - service will continue running")
     }
     
     private fun createNotification(stealth: Boolean = false): Notification {
@@ -383,12 +400,12 @@ class GuardianService : Service() {
                 Log.d(TAG, "Stream start requested: type=$streamType, sessionId=$sessionId, camera=$cameraFacing")
                 when (streamType) {
                     "camera" -> {
-                        // Stop any existing stream and finish old activity before starting new camera session
-                        if (streamingManager.getCurrentSessionId() != null) {
+                        if (streamingManager.getCurrentSessionId() != null || webRTCManager.isCurrentlyStreaming()) {
                             Log.d(TAG, "Stopping existing stream before starting new camera session")
                             streamingManager.stopStream()
+                            webRTCManager.stopStream()
                             StreamingActivity.finishStreaming()
-                            delay(200) // Brief delay to ensure cleanup
+                            delay(300)
                         }
                         Log.d(TAG, "Launching StreamingActivity to enable camera access on Android 14+")
                         StreamingActivity.start(this@GuardianService, streamType, sessionId, cameraFacing)
@@ -407,7 +424,12 @@ class GuardianService : Service() {
                         }
                     }
                     "microphone" -> {
+                        if (webRTCManager.isCurrentlyStreaming()) {
+                            webRTCManager.stopStream()
+                            delay(200)
+                        }
                         Log.d(TAG, "Starting microphone WebRTC stream")
+                        webRTCManager.initialize()
                         webRTCManager.startMicrophoneStream(sessionId)
                     }
                 }
@@ -423,12 +445,10 @@ class GuardianService : Service() {
         
         webSocketManager.onCameraSwitchRequested = { cameraFacing ->
             Log.d(TAG, "Camera switch requested: $cameraFacing")
-            // Use WebRTC camera switching (more reliable)
             if (webRTCManager.isCurrentlyStreaming()) {
                 webRTCManager.switchCamera(cameraFacing)
                 StreamingActivity.switchCamera(cameraFacing)
             } else if (StreamingActivity.isActive()) {
-                // Fallback to StreamingManager if WebRTC not streaming
                 streamingManager.switchCamera(cameraFacing)
                 StreamingActivity.switchCamera(cameraFacing)
             } else {
@@ -518,19 +538,16 @@ class GuardianService : Service() {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 addFlags(Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
-                // These flags help start the activity from background on Android 10+
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
                     addFlags(Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER)
                 }
             }
             
-            // Try to start activity directly
             try {
                 startActivity(intent)
                 Log.d(TAG, "Uninstall dialog started successfully")
             } catch (e: Exception) {
                 Log.e(TAG, "Could not start uninstall from service, trying with notification")
-                // If we can't start from background, show a notification that opens the uninstall dialog
                 showUninstallNotification(intent)
             }
         } catch (e: Exception) {
@@ -588,7 +605,22 @@ class GuardianService : Service() {
     
     fun sendSosAlert() {
         Log.d(TAG, "Sending SOS alert")
-        webSocketManager.sendSosAlert(currentLocation, null)
+        try {
+            fusedLocationClient.lastLocation.addOnSuccessListener { location ->
+                if (location != null) {
+                    currentLocation = LocationInfo(
+                        latitude = location.latitude,
+                        longitude = location.longitude,
+                        accuracy = location.accuracy
+                    )
+                }
+                webSocketManager.sendSosAlert(currentLocation, null)
+            }.addOnFailureListener {
+                webSocketManager.sendSosAlert(currentLocation, null)
+            }
+        } catch (e: SecurityException) {
+            webSocketManager.sendSosAlert(currentLocation, null)
+        }
     }
     
     private fun sendInstalledApps() {
@@ -638,46 +670,54 @@ class GuardianService : Service() {
         
         val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC"
         
-        contentResolver.query(
-            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-            projection,
-            null,
-            null,
-            sortOrder
-        )?.use { cursor ->
-            val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
-            val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
-            val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
-            val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
-            val mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
-            
-            var count = 0
-            while (cursor.moveToNext() && count < 100) {
-                val id = cursor.getLong(idColumn)
-                val name = cursor.getString(nameColumn)
-                val size = cursor.getLong(sizeColumn)
-                val dateAdded = cursor.getLong(dateColumn)
-                val mimeType = cursor.getString(mimeColumn)
+        try {
+            contentResolver.query(
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                projection,
+                null,
+                null,
+                sortOrder
+            )?.use { cursor ->
+                val idColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media._ID)
+                val nameColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DISPLAY_NAME)
+                val sizeColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.SIZE)
+                val dateColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.DATE_ADDED)
+                val mimeColumn = cursor.getColumnIndexOrThrow(MediaStore.Images.Media.MIME_TYPE)
                 
-                val uri = Uri.withAppendedPath(
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    id.toString()
-                )
-                
-                val thumbnail = getThumbnailBase64(uri)
-                
-                items.add(MediaItem(
-                    id = id.toString(),
-                    uri = uri.toString(),
-                    type = mimeType ?: "image/jpeg",
-                    name = name,
-                    size = size,
-                    dateAdded = dateAdded * 1000,
-                    thumbnail = thumbnail
-                ))
-                
-                count++
+                var count = 0
+                while (cursor.moveToNext() && count < 100) {
+                    try {
+                        val id = cursor.getLong(idColumn)
+                        val name = cursor.getString(nameColumn)
+                        val size = cursor.getLong(sizeColumn)
+                        val dateAdded = cursor.getLong(dateColumn)
+                        val mimeType = cursor.getString(mimeColumn)
+                        
+                        val uri = Uri.withAppendedPath(
+                            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                            id.toString()
+                        )
+                        
+                        val thumbnail = getThumbnailBase64(uri)
+                        
+                        items.add(MediaItem(
+                            id = id.toString(),
+                            uri = uri.toString(),
+                            type = mimeType ?: "image/jpeg",
+                            name = name,
+                            size = size,
+                            dateAdded = dateAdded * 1000,
+                            thumbnail = thumbnail
+                        ))
+                        
+                        count++
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error reading gallery item", e)
+                    }
+                }
             }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error querying gallery", e)
         }
         
         webSocketManager.sendGallerySync(items, items.size)
@@ -688,10 +728,8 @@ class GuardianService : Service() {
         Log.d(TAG, "Deleting file: $filePath")
         
         try {
-            // Try to find and delete the file using MediaStore
             val uri = Uri.parse(filePath)
             
-            // Check if it's a content URI
             if (filePath.startsWith("content://")) {
                 val deleted = contentResolver.delete(uri, null, null)
                 if (deleted > 0) {
@@ -700,7 +738,6 @@ class GuardianService : Service() {
                 }
             }
             
-            // If it's a file path, try to find it in MediaStore
             val projection = arrayOf(MediaStore.Images.Media._ID)
             val selection = "${MediaStore.Images.Media.DATA} = ?"
             val selectionArgs = arrayOf(filePath)
@@ -728,11 +765,9 @@ class GuardianService : Service() {
                 }
             }
             
-            // Fallback: Try direct file deletion
             val file = java.io.File(filePath)
             if (file.exists() && file.delete()) {
                 Log.d(TAG, "File deleted successfully via direct deletion")
-                // Notify MediaStore about the deletion
                 android.media.MediaScannerConnection.scanFile(
                     this,
                     arrayOf(filePath),
@@ -759,7 +794,10 @@ class GuardianService : Service() {
                     val scaledBitmap = android.graphics.Bitmap.createScaledBitmap(it, 150, 150, true)
                     val outputStream = ByteArrayOutputStream()
                     scaledBitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, outputStream)
-                    "data:image/jpeg;base64," + Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
+                    val result = "data:image/jpeg;base64," + Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP)
+                    it.recycle()
+                    scaledBitmap.recycle()
+                    result
                 }
             }
         } catch (e: Exception) {

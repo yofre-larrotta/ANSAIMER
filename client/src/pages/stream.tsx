@@ -160,6 +160,21 @@ export default function StreamPage() {
     
     try {
       await pc.setRemoteDescription(new RTCSessionDescription(offer));
+      
+      // Flush any buffered ICE candidates
+      for (const candidate of pendingIceCandidatesRef.current) {
+        try {
+          await pc.addIceCandidate(new RTCIceCandidate({
+            sdpMid: candidate.sdpMid,
+            sdpMLineIndex: candidate.sdpMLineIndex,
+            candidate: candidate.candidate,
+          }));
+        } catch (e) {
+          console.error("Error adding buffered ICE candidate:", e);
+        }
+      }
+      pendingIceCandidatesRef.current = [];
+      
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
       
@@ -181,6 +196,8 @@ export default function StreamPage() {
     }
   }, [deviceId, createPeerConnection]);
   
+  const pendingIceCandidatesRef = useRef<Array<{ sdpMid: string; sdpMLineIndex: number; candidate: string }>>([]);
+  
   const handleWebRTCIceCandidate = useCallback(async (candidateData: { sdpMid: string; sdpMLineIndex: number; candidate: string }) => {
     if (peerConnectionRef.current && peerConnectionRef.current.remoteDescription) {
       try {
@@ -192,6 +209,9 @@ export default function StreamPage() {
       } catch (error) {
         console.error("Error adding ICE candidate:", error);
       }
+    } else {
+      // Buffer ICE candidates that arrive before remote description is set
+      pendingIceCandidatesRef.current.push(candidateData);
     }
   }, []);
 
@@ -273,6 +293,15 @@ export default function StreamPage() {
           }
         }
         
+        if (message.tipo === "streamError" && message.deviceId === deviceId) {
+          console.error("Stream error from device:", message.error);
+          toast({
+            title: "Error de Stream",
+            description: message.error || "Error en el dispositivo",
+            variant: "destructive",
+          });
+        }
+
         if (message.tipo === "webrtc_signal" && message.from === deviceId) {
           const { signalType, payload, sessionId } = message;
           

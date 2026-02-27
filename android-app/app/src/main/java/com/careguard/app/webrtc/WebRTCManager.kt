@@ -11,6 +11,7 @@ import org.webrtc.*
 import java.util.UUID
 import org.webrtc.Camera1Enumerator
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class WebRTCManager(
     private val context: Context,
@@ -22,11 +23,13 @@ class WebRTCManager(
             PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer(),
             PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer(),
             PeerConnection.IceServer.builder("stun:stun2.l.google.com:19302").createIceServer(),
-            PeerConnection.IceServer.builder("stun:stun3.l.google.com:19302").createIceServer()
+            PeerConnection.IceServer.builder("stun:stun3.l.google.com:19302").createIceServer(),
+            PeerConnection.IceServer.builder("stun:stun4.l.google.com:19302").createIceServer()
         )
         private const val VIDEO_WIDTH = 640
         private const val VIDEO_HEIGHT = 480
         private const val VIDEO_FPS = 24
+        private const val MAX_ICE_RESTART_ATTEMPTS = 3
     }
     
     private var peerConnectionFactory: PeerConnectionFactory? = null
@@ -49,6 +52,7 @@ class WebRTCManager(
     
     private val isInitialized = AtomicBoolean(false)
     private val isStreaming = AtomicBoolean(false)
+    private val iceRestartCount = AtomicInteger(0)
     private val mainHandler = Handler(Looper.getMainLooper())
     
     private var camera2Enumerator: Camera2Enumerator? = null
@@ -111,6 +115,7 @@ class WebRTCManager(
         currentSessionId = sessionId
         currentStreamType = "camera"
         currentCameraFacing = cameraFacing
+        iceRestartCount.set(0)
         
         try {
             createPeerConnection()
@@ -122,7 +127,6 @@ class WebRTCManager(
             )
             localVideoTrack?.setEnabled(true)
             
-            // Add audio track for camera stream (so user can hear device surroundings)
             val audioConstraints = MediaConstraints().apply {
                 mandatory.add(MediaConstraints.KeyValuePair("googEchoCancellation", "true"))
                 mandatory.add(MediaConstraints.KeyValuePair("googNoiseSuppression", "true"))
@@ -183,11 +187,9 @@ class WebRTCManager(
             return
         }
         
-        // Determine if switch is needed based on current and desired facing
         val wantFront = cameraFacing == "front"
         val enumerator = camera2Enumerator ?: Camera2Enumerator(context)
         
-        // Find the target camera device
         val targetDevice = enumerator.deviceNames.find { deviceName ->
             enumerator.isFrontFacing(deviceName) == wantFront
         }
@@ -227,8 +229,13 @@ class WebRTCManager(
             initialize()
         }
         
+        if (isStreaming.get()) {
+            stopStream()
+        }
+        
         currentSessionId = sessionId
         currentStreamType = "microphone"
+        iceRestartCount.set(0)
         isStreaming.set(true)
         
         try {
@@ -266,8 +273,13 @@ class WebRTCManager(
             initialize()
         }
         
+        if (isStreaming.get()) {
+            stopStream()
+        }
+        
         currentSessionId = sessionId
         currentStreamType = "screen"
+        iceRestartCount.set(0)
         isStreaming.set(true)
         
         try {
@@ -314,6 +326,57 @@ class WebRTCManager(
         }
     }
     
+    private fun attemptIceRestart() {
+        val attempts = iceRestartCount.incrementAndGet()
+        if (attempts > MAX_ICE_RESTART_ATTEMPTS) {
+            Log.e(TAG, "Max ICE restart attempts reached ($MAX_ICE_RESTART_ATTEMPTS)")
+            currentSessionId?.let {
+                webSocketManager.sendStreamError(it, "Conexión WebRTC fallida después de $MAX_ICE_RESTART_ATTEMPTS intentos")
+            }
+            return
+        }
+        
+        Log.d(TAG, "Attempting ICE restart (attempt $attempts/$MAX_ICE_RESTART_ATTEMPTS)")
+        
+        val constraints = MediaConstraints().apply {
+            mandatory.add(MediaConstraints.KeyValuePair("IceRestart", "true"))
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "false"))
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", "false"))
+        }
+        
+        peerConnection?.createOffer(object : SdpObserver {
+            override fun onCreateSuccess(sdp: SessionDescription?) {
+                sdp?.let {
+                    peerConnection?.setLocalDescription(object : SdpObserver {
+                        override fun onCreateSuccess(p0: SessionDescription?) {}
+                        override fun onSetSuccess() {
+                            Log.d(TAG, "ICE restart offer set as local description")
+                            currentSessionId?.let { sessionId ->
+                                val escapedSdp = it.description.replace("\r\n", "\\r\\n").replace("\n", "\\n")
+                                webSocketManager.sendWebRTCSignal(
+                                    sessionId,
+                                    "offer",
+                                    """{"type":"offer","sdp":"$escapedSdp"}"""
+                                )
+                            }
+                        }
+                        override fun onCreateFailure(error: String?) {
+                            Log.e(TAG, "ICE restart: create local desc failure: $error")
+                        }
+                        override fun onSetFailure(error: String?) {
+                            Log.e(TAG, "ICE restart: set local desc failure: $error")
+                        }
+                    }, it)
+                }
+            }
+            override fun onSetSuccess() {}
+            override fun onCreateFailure(error: String?) {
+                Log.e(TAG, "ICE restart: create offer failure: $error")
+            }
+            override fun onSetFailure(error: String?) {}
+        }, constraints)
+    }
+    
     private fun createPeerConnection() {
         peerConnection?.close()
         peerConnection = null
@@ -326,6 +389,7 @@ class WebRTCManager(
             tcpCandidatePolicy = PeerConnection.TcpCandidatePolicy.ENABLED
             candidateNetworkPolicy = PeerConnection.CandidateNetworkPolicy.ALL
             iceTransportsType = PeerConnection.IceTransportsType.ALL
+            keyType = PeerConnection.KeyType.ECDSA
         }
         
         peerConnection = peerConnectionFactory!!.createPeerConnection(
@@ -340,14 +404,26 @@ class WebRTCManager(
                     when (state) {
                         PeerConnection.IceConnectionState.CONNECTED -> {
                             Log.d(TAG, "WebRTC connected successfully!")
+                            iceRestartCount.set(0)
+                        }
+                        PeerConnection.IceConnectionState.COMPLETED -> {
+                            Log.d(TAG, "WebRTC ICE completed!")
+                            iceRestartCount.set(0)
                         }
                         PeerConnection.IceConnectionState.DISCONNECTED -> {
-                            Log.w(TAG, "WebRTC disconnected, may reconnect...")
+                            Log.w(TAG, "WebRTC disconnected, attempting ICE restart...")
+                            mainHandler.postDelayed({
+                                if (isStreaming.get() && peerConnection?.iceConnectionState() == PeerConnection.IceConnectionState.DISCONNECTED) {
+                                    attemptIceRestart()
+                                }
+                            }, 2000)
                         }
                         PeerConnection.IceConnectionState.FAILED -> {
-                            Log.e(TAG, "WebRTC connection failed")
-                            currentSessionId?.let { 
-                                webSocketManager.sendStreamError(it, "Conexión WebRTC fallida")
+                            Log.e(TAG, "WebRTC connection failed, attempting ICE restart")
+                            mainHandler.post {
+                                if (isStreaming.get()) {
+                                    attemptIceRestart()
+                                }
                             }
                         }
                         PeerConnection.IceConnectionState.CLOSED -> {
@@ -486,8 +562,8 @@ class WebRTCManager(
                     
                     if (candidate.isNotEmpty()) {
                         val iceCandidate = IceCandidate(sdpMid, sdpMLineIndex, candidate)
-                        peerConnection?.addIceCandidate(iceCandidate)
-                        Log.d(TAG, "ICE candidate added")
+                        val added = peerConnection?.addIceCandidate(iceCandidate)
+                        Log.d(TAG, "ICE candidate added: $added")
                     }
                 } catch (e: Exception) {
                     Log.e(TAG, "Error parsing ICE candidate", e)
@@ -510,6 +586,17 @@ class WebRTCManager(
             Log.e(TAG, "Camera frozen: $errorDescription")
             mainHandler.post {
                 webSocketManager.sendStreamError(currentSessionId ?: "", "Cámara congelada: $errorDescription")
+                mainHandler.postDelayed({
+                    if (isStreaming.get() && currentStreamType == "camera") {
+                        Log.d(TAG, "Attempting to restart camera after freeze")
+                        try {
+                            videoCapturer?.stopCapture()
+                            videoCapturer?.startCapture(VIDEO_WIDTH, VIDEO_HEIGHT, VIDEO_FPS)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Failed to restart camera after freeze", e)
+                        }
+                    }
+                }, 1000)
             }
         }
         override fun onCameraOpening(cameraName: String?) {
@@ -526,12 +613,10 @@ class WebRTCManager(
     private fun createCameraCapturer(cameraFacing: String): CameraVideoCapturer? {
         val preferFront = cameraFacing == "front"
         
-        // Try Camera2 first (preferred, more reliable)
         val camera2Enum = Camera2Enumerator(context)
         if (camera2Enum.deviceNames.isNotEmpty()) {
             Log.d(TAG, "Using Camera2 API, devices: ${camera2Enum.deviceNames.size}")
             
-            // Find camera matching requested facing
             for (deviceName in camera2Enum.deviceNames) {
                 val isFront = camera2Enum.isFrontFacing(deviceName)
                 if (preferFront == isFront) {
@@ -544,7 +629,6 @@ class WebRTCManager(
                 }
             }
             
-            // Fallback to any camera with Camera2
             for (deviceName in camera2Enum.deviceNames) {
                 Log.d(TAG, "Falling back to Camera2 device: $deviceName")
                 val capturer = camera2Enum.createCapturer(deviceName, cameraEventsHandler)
@@ -555,7 +639,6 @@ class WebRTCManager(
             }
         }
         
-        // Fallback to Camera1 if Camera2 not available
         Log.d(TAG, "Camera2 not available, falling back to Camera1")
         val camera1Enum = Camera1Enumerator(true)
         
@@ -568,7 +651,6 @@ class WebRTCManager(
             }
         }
         
-        // Fallback to any camera
         for (deviceName in camera1Enum.deviceNames) {
             Log.d(TAG, "Falling back to Camera1 device: $deviceName")
             val capturer = camera1Enum.createCapturer(deviceName, cameraEventsHandler)
@@ -609,7 +691,6 @@ class WebRTCManager(
         }
         videoSource = null
         
-        // Only clean up surfaceTextureHelper if it exists
         surfaceTextureHelper?.let { helper ->
             try {
                 helper.stopListening()
@@ -638,6 +719,7 @@ class WebRTCManager(
     fun stopStream() {
         Log.d(TAG, "Stopping all streams")
         isStreaming.set(false)
+        iceRestartCount.set(0)
         
         try {
             videoCapturer?.stopCapture()
@@ -691,7 +773,6 @@ class WebRTCManager(
         }
         audioSource = null
         
-        // Only clean up surfaceTextureHelper if it was created (camera/screen paths only)
         surfaceTextureHelper?.let { helper ->
             try {
                 helper.stopListening()

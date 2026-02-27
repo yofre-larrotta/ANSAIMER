@@ -19,10 +19,18 @@ CareGuard is a comprehensive parental control system designed to monitor and man
 - **Health Indicators** - Battery level with color-coded icons, last seen time
 
 ### Connection Reliability
-- **Exponential Backoff** - Android app uses exponential backoff for reconnections (1s to 60s max)
+- **Exponential Backoff** - Android app uses exponential backoff for reconnections (1s to 30s max, 1.5x multiplier)
 - **Auto-Reconnection** - Devices automatically reconnect when connection is lost
 - **Reconnection Confirmation** - Device sends confirmation when successfully reconnected
 - **Force Reconnect** - Admin can force connected devices to reconnect; offline devices will auto-reconnect when internet is available
+- **Health Check Watchdog** - Monitors connection liveness via ping/pong; auto-reconnects if no activity detected
+- **Connection Monitor** - Background task every 15s checks connection state and forces reconnect if needed
+- **Network State Tracking** - Monitors Android network capabilities for immediate reconnection on network change
+- **ICE Restart** - WebRTC automatically attempts ICE restart on disconnection (up to 3 attempts)
+- **ICE Candidate Buffering** - Web panel buffers ICE candidates arriving before remote description is set
+- **Chunked Gallery Sync** - Gallery items sent in chunks of 10 to avoid WebSocket payload limits
+- **SOS Retry** - SOS alerts retry automatically if initial send fails
+- **Camera Freeze Recovery** - Camera automatically restarts capture if frozen
 
 ### Real-time Monitoring
 - **Screen Viewing** - See the device screen in real-time (JPEG-over-WebSocket)
