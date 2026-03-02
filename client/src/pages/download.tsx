@@ -42,6 +42,8 @@ export default function DownloadPage() {
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i];
   };
 
+  const [uploadProgress, setUploadProgress] = useState(0);
+
   const handleFileUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -52,30 +54,72 @@ export default function DownloadPage() {
     }
 
     const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
-    setUploading(true);
-    try {
-      const formData = new FormData();
-      formData.append('apk', file);
+    const CHUNK_SIZE = 5 * 1024 * 1024;
+    const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
 
-      const response = await fetch("/api/app/upload", {
+    setUploading(true);
+    setUploadProgress(0);
+
+    try {
+      const initRes = await fetch("/api/app/upload/init", {
         method: "POST",
-        body: formData,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ 
+          fileName: file.name, 
+          fileSize: file.size, 
+          totalChunks 
+        }),
       });
 
-      if (response.ok) {
-        const result = await response.json();
-        await fetchDownloadInfo();
-        alert(`APK subido exitosamente (${sizeMB} MB)`);
-      } else {
-        const errorData = await response.text();
-        console.error("Upload failed:", response.status, errorData);
-        alert(`Error al subir el APK (${response.status}): ${errorData || "Error desconocido"}`);
+      if (!initRes.ok) {
+        const err = await initRes.text();
+        throw new Error(`Error al iniciar subida: ${err}`);
       }
+
+      const { uploadId } = await initRes.json();
+
+      for (let i = 0; i < totalChunks; i++) {
+        const start = i * CHUNK_SIZE;
+        const end = Math.min(start + CHUNK_SIZE, file.size);
+        const chunk = file.slice(start, end);
+
+        const formData = new FormData();
+        formData.append('chunk', chunk);
+        formData.append('chunkIndex', String(i));
+        formData.append('uploadId', uploadId);
+
+        const chunkRes = await fetch("/api/app/upload/chunk", {
+          method: "POST",
+          body: formData,
+        });
+
+        if (!chunkRes.ok) {
+          const err = await chunkRes.text();
+          throw new Error(`Error en chunk ${i + 1}/${totalChunks}: ${err}`);
+        }
+
+        setUploadProgress(Math.round(((i + 1) / totalChunks) * 100));
+      }
+
+      const finalRes = await fetch("/api/app/upload/complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ uploadId, totalChunks }),
+      });
+
+      if (!finalRes.ok) {
+        const err = await finalRes.text();
+        throw new Error(`Error al finalizar subida: ${err}`);
+      }
+
+      await fetchDownloadInfo();
+      alert(`APK subido exitosamente (${sizeMB} MB)`);
     } catch (error: any) {
       console.error("Upload error:", error);
-      alert(`Error de conexión al subir el APK: ${error?.message || "Verifica tu conexión a internet"}`);
+      alert(error?.message || "Error al subir el APK");
     } finally {
       setUploading(false);
+      setUploadProgress(0);
       if (event.target) event.target.value = '';
     }
   };
@@ -212,7 +256,7 @@ export default function DownloadPage() {
                     >
                       <span className="cursor-pointer">
                         <Upload className="w-4 h-4 mr-2" />
-                        {uploading ? "Subiendo..." : (downloadInfo?.apkExists ? "Actualizar APK" : "Subir APK")}
+                        {uploading ? `Subiendo... ${uploadProgress}%` : (downloadInfo?.apkExists ? "Actualizar APK" : "Subir APK")}
                       </span>
                     </Button>
                   </label>

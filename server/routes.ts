@@ -1218,76 +1218,146 @@ export async function registerRoutes(
     }
   });
 
-  // Upload APK file (for admin use) - automatically replaces existing file
-  const upload = multer({ 
+  // Chunked APK upload system
+  const chunkUpload = multer({ 
     storage: multer.memoryStorage(),
-    limits: { fileSize: 200 * 1024 * 1024 }
+    limits: { fileSize: 10 * 1024 * 1024 }
   });
-  
-  app.post("/api/app/upload", upload.single('apk'), async (req, res) => {
+
+  const pendingUploads = new Map<string, { chunks: Map<number, Buffer>; totalChunks: number; fileName: string; fileSize: number; createdAt: number }>();
+
+  // Cleanup stale uploads every 10 minutes
+  setInterval(() => {
+    const now = Date.now();
+    for (const [id, upload] of pendingUploads) {
+      if (now - upload.createdAt > 30 * 60 * 1000) {
+        pendingUploads.delete(id);
+        console.log(`Cleaned up stale upload: ${id}`);
+      }
+    }
+  }, 10 * 60 * 1000);
+
+  app.post("/api/app/upload/init", async (req, res) => {
     try {
-      const buffer = req.file?.buffer || (req.body instanceof Buffer ? req.body : null);
-      
-      if (!buffer || buffer.length === 0) {
-        res.status(400).json({ message: "No se recibió ningún archivo" });
+      const { fileName, fileSize, totalChunks } = req.body;
+      if (!fileName || !fileSize || !totalChunks) {
+        res.status(400).json({ message: "Faltan parámetros" });
         return;
       }
+      const uploadId = nanoid(16);
+      pendingUploads.set(uploadId, { 
+        chunks: new Map(), 
+        totalChunks, 
+        fileName, 
+        fileSize, 
+        createdAt: Date.now() 
+      });
+      console.log(`Upload iniciado: ${uploadId} - ${fileName} (${fileSize} bytes, ${totalChunks} chunks)`);
+      res.json({ uploadId });
+    } catch (error) {
+      console.error("Error iniciando upload:", error);
+      res.status(500).json({ message: "Error al iniciar subida" });
+    }
+  });
+
+  app.post("/api/app/upload/chunk", chunkUpload.single('chunk'), async (req, res) => {
+    try {
+      const chunkIndex = parseInt(req.body.chunkIndex);
+      const uploadId = req.body.uploadId;
+
+      if (!uploadId || isNaN(chunkIndex)) {
+        res.status(400).json({ message: "Faltan parámetros del chunk" });
+        return;
+      }
+
+      const uploadSession = pendingUploads.get(uploadId);
+      if (!uploadSession) {
+        res.status(404).json({ message: "Sesión de subida no encontrada" });
+        return;
+      }
+
+      const chunkBuffer = req.file?.buffer;
+      if (!chunkBuffer || chunkBuffer.length === 0) {
+        res.status(400).json({ message: "Chunk vacío" });
+        return;
+      }
+
+      uploadSession.chunks.set(chunkIndex, chunkBuffer);
+      console.log(`Chunk ${chunkIndex + 1}/${uploadSession.totalChunks} recibido (${chunkBuffer.length} bytes)`);
       
-      console.log(`Recibido APK de ${buffer.length} bytes`);
+      res.json({ 
+        received: chunkIndex, 
+        total: uploadSession.totalChunks,
+        progress: Math.round(((chunkIndex + 1) / uploadSession.totalChunks) * 100)
+      });
+    } catch (error) {
+      console.error("Error recibiendo chunk:", error);
+      res.status(500).json({ message: "Error al recibir chunk" });
+    }
+  });
+
+  app.post("/api/app/upload/complete", async (req, res) => {
+    try {
+      const { uploadId, totalChunks } = req.body;
       
+      const uploadSession = pendingUploads.get(uploadId);
+      if (!uploadSession) {
+        res.status(404).json({ message: "Sesión de subida no encontrada" });
+        return;
+      }
+
+      if (uploadSession.chunks.size !== totalChunks) {
+        res.status(400).json({ 
+          message: `Faltan chunks: recibidos ${uploadSession.chunks.size}/${totalChunks}` 
+        });
+        return;
+      }
+
+      const sortedChunks: Buffer[] = [];
+      for (let i = 0; i < totalChunks; i++) {
+        const chunk = uploadSession.chunks.get(i);
+        if (!chunk) {
+          res.status(400).json({ message: `Falta el chunk ${i}` });
+          return;
+        }
+        sortedChunks.push(chunk);
+      }
+      const buffer = Buffer.concat(sortedChunks);
+      console.log(`APK ensamblado: ${buffer.length} bytes`);
+
+      pendingUploads.delete(uploadId);
+
       // Try Object Storage first (for production)
       try {
         const objectStorage = new ObjectStorageService();
-        
-        // First try to delete existing file
         try {
           await objectStorage.deleteAPK('careguard.apk');
-          console.log("APK anterior eliminado de Object Storage");
-        } catch (delError) {
-          console.log("No había APK anterior o error al eliminar:", delError);
-        }
-        
-        // Now upload the new file
+        } catch (_) {}
         await objectStorage.uploadAPK(buffer, 'careguard.apk');
-        console.log("APK nuevo subido a Object Storage correctamente");
-        res.json({ 
-          message: "APK actualizado correctamente",
-          size: buffer.length,
-          storage: "cloud"
-        });
+        console.log("APK subido a Object Storage correctamente");
+        res.json({ message: "APK actualizado correctamente", size: buffer.length, storage: "cloud" });
         return;
       } catch (objError) {
         console.log("Object Storage no disponible, usando filesystem...", objError);
       }
-      
-      // Fallback to filesystem (for development)
+
+      // Fallback to filesystem
       const fs = await import('fs');
       const path = await import('path');
       const downloadsDir = path.join(process.cwd(), 'public', 'downloads');
-      
       if (!fs.existsSync(downloadsDir)) {
         fs.mkdirSync(downloadsDir, { recursive: true });
       }
-      
       const apkPath = path.join(downloadsDir, 'careguard.apk');
-      
-      // Delete existing file if present
       if (fs.existsSync(apkPath)) {
         fs.unlinkSync(apkPath);
-        console.log("APK anterior eliminado del filesystem");
       }
-      
       fs.writeFileSync(apkPath, buffer);
-      console.log("APK nuevo guardado en filesystem");
-      
-      res.json({ 
-        message: "APK actualizado correctamente",
-        size: buffer.length,
-        storage: "local"
-      });
+      console.log("APK guardado en filesystem");
+      res.json({ message: "APK actualizado correctamente", size: buffer.length, storage: "local" });
     } catch (error) {
-      console.error("Error subiendo APK:", error);
-      res.status(500).json({ message: "Error al subir el APK" });
+      console.error("Error completando upload:", error);
+      res.status(500).json({ message: "Error al completar la subida" });
     }
   });
 
