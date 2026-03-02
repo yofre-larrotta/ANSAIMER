@@ -51,27 +51,32 @@ export default function DownloadPage() {
       return;
     }
 
+    const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
     setUploading(true);
     try {
+      const formData = new FormData();
+      formData.append('apk', file);
+
       const response = await fetch("/api/app/upload", {
         method: "POST",
-        body: file,
-        headers: {
-          "Content-Type": "application/octet-stream"
-        }
+        body: formData,
       });
 
       if (response.ok) {
+        const result = await response.json();
         await fetchDownloadInfo();
-        alert("APK subido exitosamente");
+        alert(`APK subido exitosamente (${sizeMB} MB)`);
       } else {
-        alert("Error al subir el APK");
+        const errorData = await response.text();
+        console.error("Upload failed:", response.status, errorData);
+        alert(`Error al subir el APK (${response.status}): ${errorData || "Error desconocido"}`);
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error("Upload error:", error);
-      alert("Error al subir el APK");
+      alert(`Error de conexión al subir el APK: ${error?.message || "Verifica tu conexión a internet"}`);
     } finally {
       setUploading(false);
+      if (event.target) event.target.value = '';
     }
   };
 

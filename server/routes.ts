@@ -7,6 +7,7 @@ import { log } from "./index";
 import QRCode from "qrcode";
 import { nanoid } from "nanoid";
 import { ObjectStorageService } from "./objectStorage";
+import multer from "multer";
 
 // WebSocket client maps
 const deviceConnections = new Map<string, WebSocket>(); // Android devices
@@ -1218,9 +1219,14 @@ export async function registerRoutes(
   });
 
   // Upload APK file (for admin use) - automatically replaces existing file
-  app.post("/api/app/upload", async (req, res) => {
+  const upload = multer({ 
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 200 * 1024 * 1024 }
+  });
+  
+  app.post("/api/app/upload", upload.single('apk'), async (req, res) => {
     try {
-      const buffer = req.body as Buffer;
+      const buffer = req.file?.buffer || (req.body instanceof Buffer ? req.body : null);
       
       if (!buffer || buffer.length === 0) {
         res.status(400).json({ message: "No se recibió ningún archivo" });
