@@ -1220,74 +1220,64 @@ export async function registerRoutes(
   // Upload APK file (for admin use) - automatically replaces existing file
   app.post("/api/app/upload", async (req, res) => {
     try {
-      // Collect the raw body data
-      const chunks: Buffer[] = [];
-      req.on('data', (chunk: Buffer) => chunks.push(chunk));
-      req.on('end', async () => {
+      const buffer = req.body as Buffer;
+      
+      if (!buffer || buffer.length === 0) {
+        res.status(400).json({ message: "No se recibió ningún archivo" });
+        return;
+      }
+      
+      console.log(`Recibido APK de ${buffer.length} bytes`);
+      
+      // Try Object Storage first (for production)
+      try {
+        const objectStorage = new ObjectStorageService();
+        
+        // First try to delete existing file
         try {
-          const buffer = Buffer.concat(chunks);
-          
-          if (buffer.length === 0) {
-            res.status(400).json({ message: "No se recibió ningún archivo" });
-            return;
-          }
-          
-          console.log(`Recibido APK de ${buffer.length} bytes`);
-          
-          // Try Object Storage first (for production)
-          try {
-            const objectStorage = new ObjectStorageService();
-            
-            // First try to delete existing file
-            try {
-              await objectStorage.deleteAPK('careguard.apk');
-              console.log("APK anterior eliminado de Object Storage");
-            } catch (delError) {
-              console.log("No había APK anterior o error al eliminar:", delError);
-            }
-            
-            // Now upload the new file
-            await objectStorage.uploadAPK(buffer, 'careguard.apk');
-            console.log("APK nuevo subido a Object Storage correctamente");
-            res.json({ 
-              message: "APK actualizado correctamente",
-              size: buffer.length,
-              storage: "cloud"
-            });
-            return;
-          } catch (objError) {
-            console.log("Object Storage no disponible, usando filesystem...", objError);
-          }
-          
-          // Fallback to filesystem (for development)
-          const fs = await import('fs');
-          const path = await import('path');
-          const downloadsDir = path.join(process.cwd(), 'public', 'downloads');
-          
-          if (!fs.existsSync(downloadsDir)) {
-            fs.mkdirSync(downloadsDir, { recursive: true });
-          }
-          
-          const apkPath = path.join(downloadsDir, 'careguard.apk');
-          
-          // Delete existing file if present
-          if (fs.existsSync(apkPath)) {
-            fs.unlinkSync(apkPath);
-            console.log("APK anterior eliminado del filesystem");
-          }
-          
-          fs.writeFileSync(apkPath, buffer);
-          console.log("APK nuevo guardado en filesystem");
-          
-          res.json({ 
-            message: "APK actualizado correctamente",
-            size: buffer.length,
-            storage: "local"
-          });
-        } catch (innerError) {
-          console.error("Error procesando subida:", innerError);
-          res.status(500).json({ message: "Error al subir el APK" });
+          await objectStorage.deleteAPK('careguard.apk');
+          console.log("APK anterior eliminado de Object Storage");
+        } catch (delError) {
+          console.log("No había APK anterior o error al eliminar:", delError);
         }
+        
+        // Now upload the new file
+        await objectStorage.uploadAPK(buffer, 'careguard.apk');
+        console.log("APK nuevo subido a Object Storage correctamente");
+        res.json({ 
+          message: "APK actualizado correctamente",
+          size: buffer.length,
+          storage: "cloud"
+        });
+        return;
+      } catch (objError) {
+        console.log("Object Storage no disponible, usando filesystem...", objError);
+      }
+      
+      // Fallback to filesystem (for development)
+      const fs = await import('fs');
+      const path = await import('path');
+      const downloadsDir = path.join(process.cwd(), 'public', 'downloads');
+      
+      if (!fs.existsSync(downloadsDir)) {
+        fs.mkdirSync(downloadsDir, { recursive: true });
+      }
+      
+      const apkPath = path.join(downloadsDir, 'careguard.apk');
+      
+      // Delete existing file if present
+      if (fs.existsSync(apkPath)) {
+        fs.unlinkSync(apkPath);
+        console.log("APK anterior eliminado del filesystem");
+      }
+      
+      fs.writeFileSync(apkPath, buffer);
+      console.log("APK nuevo guardado en filesystem");
+      
+      res.json({ 
+        message: "APK actualizado correctamente",
+        size: buffer.length,
+        storage: "local"
       });
     } catch (error) {
       console.error("Error subiendo APK:", error);

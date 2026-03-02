@@ -12,6 +12,8 @@ declare module "http" {
   }
 }
 
+app.use("/api/app/upload", express.raw({ type: "*/*", limit: "200mb" }));
+
 app.use(
   express.json({
     verify: (req, _res, buf) => {
