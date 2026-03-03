@@ -729,6 +729,11 @@ export async function registerRoutes(
   });
 
   // REST API routes
+
+  // Health check endpoint for deployment
+  app.get("/api/health", (_req, res) => {
+    res.json({ status: "ok", timestamp: Date.now() });
+  });
   
   // Generate pairing token and QR code
   app.post("/api/pairing/generate", async (_req, res) => {
