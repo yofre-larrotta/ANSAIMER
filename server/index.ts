@@ -20,10 +20,9 @@ app.get("/api/health", (_req, res) => {
 
 app.get("/", (req, res, next) => {
   if (appReady) {
-    next();
-  } else {
-    res.status(200).send("<!DOCTYPE html><html><body>Starting...</body></html>");
+    return next();
   }
+  res.status(200).send("<!DOCTYPE html><html><head><title>CareGuard</title></head><body><p>Loading...</p></body></html>");
 });
 
 app.use(
