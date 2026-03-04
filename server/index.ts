@@ -12,6 +12,20 @@ declare module "http" {
   }
 }
 
+let appReady = false;
+
+app.get("/api/health", (_req, res) => {
+  res.status(200).json({ status: "ok" });
+});
+
+app.get("/", (req, res, next) => {
+  if (appReady) {
+    next();
+  } else {
+    res.status(200).send("<!DOCTYPE html><html><body>Starting...</body></html>");
+  }
+});
+
 app.use(
   express.json({
     verify: (req, _res, buf) => {
@@ -21,10 +35,6 @@ app.use(
 );
 
 app.use(express.urlencoded({ extended: false }));
-
-app.get("/api/health", (_req, res) => {
-  res.status(200).json({ status: "ok" });
-});
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
@@ -64,7 +74,6 @@ app.use((req, res, next) => {
 });
 
 const port = parseInt(process.env.PORT || "5000", 10);
-
 httpServer.listen(
   {
     port,
@@ -94,5 +103,6 @@ httpServer.listen(
     await setupVite(httpServer, app);
   }
 
+  appReady = true;
   log("All routes initialized");
 })();
