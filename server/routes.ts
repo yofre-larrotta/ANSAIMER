@@ -73,9 +73,9 @@ export async function registerRoutes(
     let deviceId: string | null = null;
     let isWebPanel = false;
 
-    log("New WebSocket connection attempt", "websocket");
+    const clientIp = req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+    log(`New WebSocket connection from ${clientIp}, path: ${req.url}`, "websocket");
     
-    // Setup ping/pong for connection keep-alive
     setupPingPong(ws);
     
     ws.on("pong", () => {
@@ -681,7 +681,9 @@ export async function registerRoutes(
       }
     });
 
-    ws.on("close", async () => {
+    ws.on("close", async (code: number, reason: Buffer) => {
+      const reasonStr = reason?.toString() || "no reason";
+      log(`WebSocket close: code=${code}, reason=${reasonStr}, deviceId=${deviceId}, isWebPanel=${isWebPanel}`, "websocket");
       cleanupPingPong(ws);
       
       if (isWebPanel) {
