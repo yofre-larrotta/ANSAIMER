@@ -1,5 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "http";
 
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception (kept alive):', err.message);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled rejection (kept alive):', reason instanceof Error ? reason.message : reason);
+});
+
 declare module "http" {
   interface IncomingMessage {
     rawBody: unknown;

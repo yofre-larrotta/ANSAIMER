@@ -111,6 +111,42 @@ export async function registerRoutes(
           const pairingToken = await storage.getPairingToken(token);
           
           if (!pairingToken) {
+            // Token is used/expired - but check if the device already exists (reconnection)
+            const existingDeviceId = message.deviceId;
+            if (existingDeviceId) {
+              const existingDevice = await storage.getDevice(existingDeviceId);
+              if (existingDevice) {
+                log(`Device ${existingDeviceId} reconnecting with used token - accepting as reconnect`, "websocket");
+                deviceId = existingDeviceId;
+                deviceConnections.set(existingDeviceId, ws);
+                await storage.updateDeviceConnection(existingDeviceId, true);
+                await storage.updateDeviceInfo(existingDeviceId, {
+                  deviceName: message.deviceName || existingDevice.deviceName,
+                  deviceModel: message.deviceModel || existingDevice.deviceModel,
+                  androidVersion: message.androidVersion || existingDevice.androidVersion,
+                });
+                
+                const devices = await storage.getDevices();
+                const connectLog = await storage.createActivityLog({
+                  deviceId: existingDeviceId,
+                  type: "success",
+                  message: `Device connected: ${existingDeviceId}`,
+                });
+                broadcastToWebPanels({
+                  tipo: "actualizacion",
+                  event: "deviceConnected",
+                  deviceId: existingDeviceId,
+                  devices,
+                  newLogs: [connectLog],
+                });
+                ws.send(JSON.stringify({ 
+                  status: "ok", 
+                  message: "Device reconnected successfully",
+                  deviceId: existingDeviceId
+                }));
+                return;
+              }
+            }
             ws.send(JSON.stringify({ 
               status: "error", 
               message: "Invalid or expired pairing token" 
@@ -312,6 +348,8 @@ export async function registerRoutes(
           const currentDeviceId = message.deviceId || deviceId;
           const { targetType, signal, sessionId, signalType, payload } = message;
           
+          log(`WebRTC signal: type=${signalType}, from=${currentDeviceId}, targetType=${targetType}, sessionId=${sessionId}`, "websocket");
+          
           // Handle Android app format (signalType + payload)
           const signalData = signal || { type: signalType, payload };
           
@@ -342,6 +380,8 @@ export async function registerRoutes(
         if (message.tipo === "streamFrame") {
           const currentDeviceId = message.deviceId || deviceId;
           const { sessionId, frameData, streamType } = message;
+          
+          log(`Stream frame received: device=${currentDeviceId}, session=${sessionId}, type=${streamType}, dataLen=${frameData?.length || 0}`, "websocket");
           
           if (sessionId && frameData) {
             broadcastToWebPanels({
@@ -412,6 +452,7 @@ export async function registerRoutes(
         // Stream error from device
         if (message.tipo === "streamError") {
           const currentDeviceId = message.deviceId || deviceId;
+          log(`Stream error from device ${currentDeviceId}: ${message.error}`, "websocket");
           broadcastToWebPanels({
             tipo: "streamError",
             deviceId: currentDeviceId,
@@ -489,6 +530,8 @@ export async function registerRoutes(
         // Start streaming session
         if (message.tipo === "iniciarStreaming") {
           const { targetDeviceId, streamType, cameraFacing } = message; // streamType: 'screen', 'camera', 'microphone'
+          
+          log(`Stream request: type=${streamType}, device=${targetDeviceId}, camera=${cameraFacing || 'back'}, deviceConnected=${deviceConnections.has(targetDeviceId)}`, "websocket");
           
           const sessionId = `stream_${nanoid(12)}`;
           await storage.createStreamSession({
@@ -675,9 +718,12 @@ export async function registerRoutes(
           });
         }
 
-      } catch (error) {
-        log(`WebSocket error: ${error}`, "websocket");
-        ws.send(JSON.stringify({ status: "error", message: "Invalid message format" }));
+      } catch (error: any) {
+        const errMsg = error instanceof Error ? error.message : JSON.stringify(error);
+        log(`WebSocket message handler error: ${errMsg}`, "websocket");
+        try {
+          ws.send(JSON.stringify({ status: "error", message: "Server error processing message" }));
+        } catch (_) {}
       }
     });
 
@@ -725,8 +771,9 @@ export async function registerRoutes(
       }
     });
 
-    ws.on("error", (error) => {
-      log(`WebSocket error: ${error}`, "websocket");
+    ws.on("error", (error: any) => {
+      const errMsg = error instanceof Error ? error.message : JSON.stringify(error);
+      log(`WebSocket connection error: ${errMsg}`, "websocket");
     });
   });
 
