@@ -244,11 +244,21 @@ class WebSocketManager(
                         forceReconnect()
                     }
                     "START_STREAM", "iniciarStreaming" -> {
+                        Log.d(TAG, "START_STREAM command dispatching: sessionId=${command.sessionId}, streamType=${command.streamType}, cameraFacing=${command.cameraFacing}")
                         command.sessionId?.let { sessionId ->
                             command.streamType?.let { streamType ->
                                 val facing = command.cameraFacing ?: "back"
+                                sendStreamAck(sessionId, streamType, "parsed", "Comando parseado en WebSocketManager")
+                                Log.d(TAG, "Invoking onStreamStartRequested callback: isNull=${onStreamStartRequested == null}")
                                 onStreamStartRequested?.invoke(sessionId, streamType, facing)
+                                    ?: Log.e(TAG, "onStreamStartRequested callback is null! Stream will not start.")
+                            } ?: run {
+                                Log.e(TAG, "START_STREAM missing streamType field")
+                                sendStreamError(command.sessionId ?: "", "streamType faltante en comando")
                             }
+                        } ?: run {
+                            Log.e(TAG, "START_STREAM missing sessionId field")
+                            sendStreamError("", "sessionId faltante en comando")
                         }
                     }
                     "STOP_STREAM", "detenerStreaming" -> {
@@ -470,6 +480,24 @@ class WebSocketManager(
         )
         
         send(json.encodeToString(message))
+    }
+    
+    fun sendStreamAck(sessionId: String, streamType: String, status: String, detail: String = "") {
+        val deviceId = preferencesManager.deviceId ?: return
+        
+        val message = buildString {
+            append("{")
+            append("\"tipo\":\"streamAck\",")
+            append("\"deviceId\":\"$deviceId\",")
+            append("\"sessionId\":\"$sessionId\",")
+            append("\"streamType\":\"$streamType\",")
+            append("\"status\":\"$status\",")
+            append("\"detail\":\"$detail\"")
+            append("}")
+        }
+        
+        send(message)
+        Log.d(TAG, "Stream ack sent: status=$status, detail=$detail")
     }
     
     fun sendStreamError(sessionId: String, errorMessage: String) {

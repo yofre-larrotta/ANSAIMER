@@ -16,6 +16,7 @@ const webPanelConnections = new Set<WebSocket>(); // Web panel clients
 // Ping interval for keeping connections alive
 const PING_INTERVAL = 25000; // 25 seconds
 const pingIntervals = new Map<WebSocket, ReturnType<typeof setInterval>>();
+const streamAcksReceived = new Set<string>();
 
 function setupPingPong(ws: WebSocket) {
   const interval = setInterval(() => {
@@ -47,13 +48,20 @@ function broadcastToWebPanels(message: object) {
   });
 }
 
-// Send command to specific device
 function sendToDevice(deviceId: string, message: object): boolean {
   const deviceWs = deviceConnections.get(deviceId);
   if (deviceWs && deviceWs.readyState === WebSocket.OPEN) {
-    deviceWs.send(JSON.stringify(message));
-    return true;
+    try {
+      const msgStr = JSON.stringify(message);
+      deviceWs.send(msgStr);
+      log(`Sent to device ${deviceId}: ${msgStr.substring(0, 200)}`, "websocket");
+      return true;
+    } catch (e: any) {
+      log(`Error sending to device ${deviceId}: ${e.message}`, "websocket");
+      return false;
+    }
   }
+  log(`Cannot send to device ${deviceId}: ws=${deviceWs ? 'exists' : 'missing'}, readyState=${deviceWs?.readyState}`, "websocket");
   return false;
 }
 
@@ -449,7 +457,24 @@ export async function registerRoutes(
           return;
         }
 
-        // Stream error from device
+        if (message.tipo === "streamAck") {
+          const currentDeviceId = message.deviceId || deviceId;
+          if (message.sessionId) {
+            streamAcksReceived.add(message.sessionId);
+            setTimeout(() => streamAcksReceived.delete(message.sessionId), 60000);
+          }
+          log(`Stream ACK from device ${currentDeviceId}: status=${message.status}, detail=${message.detail}, session=${message.sessionId}`, "websocket");
+          broadcastToWebPanels({
+            tipo: "streamAck",
+            deviceId: currentDeviceId,
+            sessionId: message.sessionId,
+            streamType: message.streamType,
+            status: message.status,
+            detail: message.detail,
+          });
+          return;
+        }
+
         if (message.tipo === "streamError") {
           const currentDeviceId = message.deviceId || deviceId;
           log(`Stream error from device ${currentDeviceId}: ${message.error}`, "websocket");
@@ -540,13 +565,15 @@ export async function registerRoutes(
             type: streamType,
           });
           
-          const sent = sendToDevice(targetDeviceId, {
+          const streamCommand = {
             tipo: "iniciarStreaming",
             action: "START_STREAM",
             sessionId,
             streamType,
             cameraFacing: cameraFacing || "back",
-          });
+          };
+          log(`Sending stream command to device: ${JSON.stringify(streamCommand)}`, "websocket");
+          const sent = sendToDevice(targetDeviceId, streamCommand);
           
           if (sent) {
             await storage.updateStreamSessionStatus(sessionId, "active");
@@ -565,6 +592,18 @@ export async function registerRoutes(
               deviceId: targetDeviceId,
               newLogs: [streamLog],
             });
+            
+            setTimeout(() => {
+              if (!streamAcksReceived.has(sessionId)) {
+                log(`Stream timeout: no ACK received for session ${sessionId} after 15s`, "websocket");
+                broadcastToWebPanels({
+                  tipo: "streamError",
+                  deviceId: targetDeviceId,
+                  sessionId,
+                  error: "El dispositivo no respondió al comando de streaming. La app puede necesitar ser recompilada o el dispositivo reiniciado.",
+                });
+              }
+            }, 15000);
           } else {
             await storage.updateStreamSessionStatus(sessionId, "failed");
             ws.send(JSON.stringify({ 

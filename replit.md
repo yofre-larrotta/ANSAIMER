@@ -42,6 +42,9 @@ CareGuard is a comprehensive parental control system designed to monitor and man
 - **Gallery Access** - View photos stored on the device
 
 ### Streaming Architecture
+- **Stream Acknowledgments**: Device sends `streamAck` messages at each step (parsed → received → starting/launching/fallback) for diagnostics
+- **Camera Fallback**: If WebRTC/StreamingActivity fails within 3s, automatically falls back to JPEG-over-WebSocket via StreamingManager
+- **Server Timeout**: If no streamAck received within 15s, server broadcasts error to web panel
 - **Camera Streaming**: Uses WebRTC with org.webrtc library for stability
   - Automatic bandwidth adaptation and congestion control
   - Built-in reconnection handling via ICE

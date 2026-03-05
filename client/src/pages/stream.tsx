@@ -293,8 +293,25 @@ export default function StreamPage() {
           }
         }
         
+        if (message.tipo === "streamAck" && message.deviceId === deviceId) {
+          console.log("Stream ACK:", message.status, message.detail);
+          if (message.status === "fallback") {
+            toast({
+              title: "Modo Alternativo",
+              description: message.detail || "Usando transmisión JPEG",
+            });
+          }
+        }
+
         if (message.tipo === "streamError" && message.deviceId === deviceId) {
           console.error("Stream error from device:", message.error);
+          if (connectTimeoutRef.current) {
+            clearTimeout(connectTimeoutRef.current);
+            connectTimeoutRef.current = null;
+          }
+          setConnectionStatus('disconnected');
+          setActiveStream(null);
+          setIsStreaming(false);
           toast({
             title: "Error de Stream",
             description: message.error || "Error en el dispositivo",

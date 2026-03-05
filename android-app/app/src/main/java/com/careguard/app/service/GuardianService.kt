@@ -398,39 +398,78 @@ class GuardianService : Service() {
         webSocketManager.onStreamStartRequested = { sessionId, streamType, cameraFacing ->
             scope.launch {
                 Log.d(TAG, "Stream start requested: type=$streamType, sessionId=$sessionId, camera=$cameraFacing")
+                webSocketManager.sendStreamAck(sessionId, streamType, "received", "Comando recibido, iniciando $streamType")
+                
                 when (streamType) {
                     "camera" -> {
-                        if (streamingManager.getCurrentSessionId() != null || webRTCManager.isCurrentlyStreaming()) {
-                            Log.d(TAG, "Stopping existing stream before starting new camera session")
-                            streamingManager.stopStream()
-                            webRTCManager.stopStream()
-                            StreamingActivity.finishStreaming()
-                            delay(300)
+                        try {
+                            if (streamingManager.getCurrentSessionId() != null || webRTCManager.isCurrentlyStreaming()) {
+                                Log.d(TAG, "Stopping existing stream before starting new camera session")
+                                streamingManager.stopStream()
+                                webRTCManager.stopStream()
+                                StreamingActivity.finishStreaming()
+                                delay(300)
+                            }
+                            
+                            webSocketManager.sendStreamAck(sessionId, streamType, "launching", "Intentando iniciar camara WebRTC")
+                            
+                            try {
+                                Log.d(TAG, "Launching StreamingActivity to enable camera access on Android 14+")
+                                StreamingActivity.start(this@GuardianService, streamType, sessionId, cameraFacing)
+                                
+                                delay(3000)
+                                
+                                if (!webRTCManager.isCurrentlyStreaming() && !StreamingActivity.isActive()) {
+                                    Log.w(TAG, "StreamingActivity did not start, falling back to JPEG camera streaming")
+                                    webSocketManager.sendStreamAck(sessionId, streamType, "fallback", "WebRTC no disponible, usando JPEG")
+                                    streamingManager.startCameraStream(sessionId, cameraFacing)
+                                }
+                            } catch (activityError: Exception) {
+                                Log.e(TAG, "Failed to launch StreamingActivity, using fallback", activityError)
+                                webSocketManager.sendStreamAck(sessionId, streamType, "fallback", "Activity fallo: ${activityError.message}")
+                                streamingManager.startCameraStream(sessionId, cameraFacing)
+                            }
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Camera stream failed completely", e)
+                            webSocketManager.sendStreamError(sessionId, "Error camara: ${e.message}")
                         }
-                        Log.d(TAG, "Launching StreamingActivity to enable camera access on Android 14+")
-                        StreamingActivity.start(this@GuardianService, streamType, sessionId, cameraFacing)
                     }
                     "screen" -> {
                         screenCaptureData?.let { data ->
                             if (screenCaptureResultCode != 0) {
-                                streamingManager.startScreenStream(sessionId, screenCaptureResultCode, data)
+                                webSocketManager.sendStreamAck(sessionId, streamType, "starting", "Iniciando captura de pantalla")
+                                try {
+                                    streamingManager.startScreenStream(sessionId, screenCaptureResultCode, data)
+                                } catch (e: Exception) {
+                                    Log.e(TAG, "Screen stream failed", e)
+                                    webSocketManager.sendStreamError(sessionId, "Error pantalla: ${e.message}")
+                                }
                             } else {
                                 Log.e(TAG, "Screen capture permission not granted")
-                                webSocketManager.sendStreamError(sessionId, "Permiso de captura de pantalla no concedido")
+                                webSocketManager.sendStreamError(sessionId, "Permiso de captura de pantalla no concedido. Abra CareGuard en el dispositivo y conceda el permiso.")
                             }
                         } ?: run {
                             Log.e(TAG, "Screen capture data not available")
-                            webSocketManager.sendStreamError(sessionId, "Captura de pantalla no disponible")
+                            webSocketManager.sendStreamError(sessionId, "Captura de pantalla no disponible. Abra CareGuard en el dispositivo y conceda el permiso de captura.")
                         }
                     }
                     "microphone" -> {
-                        if (webRTCManager.isCurrentlyStreaming()) {
-                            webRTCManager.stopStream()
-                            delay(200)
+                        try {
+                            if (webRTCManager.isCurrentlyStreaming()) {
+                                webRTCManager.stopStream()
+                                delay(200)
+                            }
+                            webSocketManager.sendStreamAck(sessionId, streamType, "starting", "Iniciando microfono WebRTC")
+                            Log.d(TAG, "Starting microphone WebRTC stream")
+                            webRTCManager.initialize()
+                            webRTCManager.startMicrophoneStream(sessionId)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Microphone stream failed", e)
+                            webSocketManager.sendStreamError(sessionId, "Error microfono: ${e.message}")
                         }
-                        Log.d(TAG, "Starting microphone WebRTC stream")
-                        webRTCManager.initialize()
-                        webRTCManager.startMicrophoneStream(sessionId)
+                    }
+                    else -> {
+                        webSocketManager.sendStreamError(sessionId, "Tipo de stream desconocido: $streamType")
                     }
                 }
             }
