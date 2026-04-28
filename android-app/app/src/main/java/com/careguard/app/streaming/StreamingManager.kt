@@ -376,22 +376,34 @@ class StreamingManager(
     }
     
     private fun startScreenCapture(resultCode: Int, data: Intent) {
+        val sid = currentSessionId ?: ""
         try {
             screenThread = HandlerThread("ScreenCaptureThread").apply { start() }
             screenHandler = Handler(screenThread!!.looper)
             
             val projectionManager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            mediaProjection = projectionManager.getMediaProjection(resultCode, data)
-            
-            if (mediaProjection == null) {
-                Log.e(TAG, "MediaProjection is null")
+            mediaProjection = try {
+                projectionManager.getMediaProjection(resultCode, data)
+            } catch (e: Exception) {
+                Log.e(TAG, "getMediaProjection threw exception", e)
+                webSocketManager.sendStreamError(sid, "Permiso de pantalla expirado. Abra CareGuard y vuelva a conceder el permiso. (${e.message})")
                 isStreaming.set(false)
                 return
             }
             
+            if (mediaProjection == null) {
+                Log.e(TAG, "MediaProjection is null")
+                webSocketManager.sendStreamError(sid, "MediaProjection nulo: el permiso de captura de pantalla expiro o fue revocado. Abra CareGuard y conceda el permiso de nuevo.")
+                isStreaming.set(false)
+                return
+            }
+            
+            webSocketManager.sendStreamAck(sid, "screen", "projection_ok", "MediaProjection obtenido")
+            
             mediaProjection?.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() {
                     Log.d(TAG, "MediaProjection stopped")
+                    webSocketManager.sendStreamError(sid, "MediaProjection detenido por el sistema (Android revoco el permiso)")
                     stopStream()
                 }
             }, screenHandler)
@@ -406,53 +418,80 @@ class StreamingManager(
             val surface = screenImageReader?.surface
             if (surface == null) {
                 Log.e(TAG, "Screen ImageReader surface is null")
+                webSocketManager.sendStreamError(sid, "ImageReader surface nulo (error interno de Android)")
                 isStreaming.set(false)
                 return
             }
             
-            virtualDisplay = mediaProjection?.createVirtualDisplay(
-                "CareGuardScreen",
-                SCREEN_WIDTH,
-                SCREEN_HEIGHT,
-                context.resources.displayMetrics.densityDpi,
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                surface,
-                null,
-                screenHandler
-            )
+            virtualDisplay = try {
+                mediaProjection?.createVirtualDisplay(
+                    "CareGuardScreen",
+                    SCREEN_WIDTH,
+                    SCREEN_HEIGHT,
+                    context.resources.displayMetrics.densityDpi,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    surface,
+                    null,
+                    screenHandler
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "createVirtualDisplay threw exception", e)
+                webSocketManager.sendStreamError(sid, "Error creando VirtualDisplay: ${e.message}")
+                isStreaming.set(false)
+                return
+            }
             
             if (virtualDisplay == null) {
                 Log.e(TAG, "VirtualDisplay is null")
+                webSocketManager.sendStreamError(sid, "VirtualDisplay nulo (no se pudo crear la captura)")
                 isStreaming.set(false)
                 return
             }
             
             Log.d(TAG, "VirtualDisplay created successfully")
+            webSocketManager.sendStreamAck(sid, "screen", "display_ready", "VirtualDisplay creado, esperando frames...")
             
+            var frameCount = 0
             streamingJob = scope.launch {
+                var firstFrameAcked = false
+                var noFrameTicks = 0
                 while (isActive && isStreaming.get()) {
-                    captureAndSendScreenFrame()
+                    val sent = captureAndSendScreenFrame()
+                    if (sent) {
+                        frameCount++
+                        if (!firstFrameAcked) {
+                            firstFrameAcked = true
+                            webSocketManager.sendStreamAck(sid, "screen", "first_frame", "Primer frame enviado")
+                        }
+                        noFrameTicks = 0
+                    } else {
+                        noFrameTicks++
+                        if (noFrameTicks == 50) {
+                            webSocketManager.sendStreamError(sid, "No se generan frames de pantalla (Android no entrega imagenes a pesar de tener permiso)")
+                        }
+                    }
                     delay(FRAME_INTERVAL_MS)
                 }
             }
             
         } catch (e: Exception) {
             Log.e(TAG, "Error starting screen capture", e)
+            webSocketManager.sendStreamError(sid, "Error al iniciar captura de pantalla: ${e.message}")
             isStreaming.set(false)
         }
     }
     
-    private fun captureAndSendScreenFrame() {
-        if (!isStreaming.get() || currentSessionId == null) return
+    private fun captureAndSendScreenFrame(): Boolean {
+        if (!isStreaming.get() || currentSessionId == null) return false
         
         try {
-            val image = screenImageReader?.acquireLatestImage() ?: return
+            val image = screenImageReader?.acquireLatestImage() ?: return false
             
             try {
                 val planes = image.planes
                 if (planes.isEmpty()) {
                     image.close()
-                    return
+                    return false
                 }
                 
                 val buffer = planes[0].buffer
@@ -481,6 +520,7 @@ class StreamingManager(
                     croppedBitmap.recycle()
                 }
                 bitmap.recycle()
+                return true
                 
             } finally {
                 image.close()
@@ -488,6 +528,7 @@ class StreamingManager(
             
         } catch (e: Exception) {
             Log.e(TAG, "Error capturing screen frame", e)
+            return false
         }
     }
     
