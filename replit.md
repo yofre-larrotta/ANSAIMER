@@ -153,12 +153,45 @@ The Android app must implement:
 
 ### Required Android Permissions
 - INTERNET
-- FOREGROUND_SERVICE
+- FOREGROUND_SERVICE (+ DATA_SYNC, SPECIAL_USE)
 - RECEIVE_BOOT_COMPLETED
 - RECORD_AUDIO
 - CAMERA
 - READ_MEDIA_IMAGES
 - ACCESS_FINE_LOCATION
+- SYSTEM_ALERT_WINDOW (pantalla de bloqueo)
+- REQUEST_IGNORE_BATTERY_OPTIMIZATIONS (mantener app activa)
+- BIND_ACCESSIBILITY_SERVICE (concedido por el usuario en Ajustes)
+
+### Advanced Control Modules
+
+**1. App Spy (AccessibilityService)** - `service/AppGuardAccessibilityService.kt`
+- Listens to `TYPE_WINDOW_STATE_CHANGED` to detect every app the user opens
+- Logs the opened package name to Logcat
+- Compares against `prohibitedPackages` stored in `PreferencesManager`
+- If prohibited, executes `performGlobalAction(GLOBAL_ACTION_HOME)` to expel the user
+- Also enforces `isLockActive` flag (kicks back to home if lock is active)
+- User must enable in: Ajustes → Accesibilidad → CareGuard
+
+**2. Remote Control (Firebase Cloud Messaging)** - `service/CareGuardFirebaseService.kt`
+- Receives data messages with key `"comando"` from the caregiver's panel
+- Saves state to `PreferencesManager` (lock active, prohibited apps, etc.)
+- Supported commands: `bloqueo_total`, `desbloquear`, `agregar_app:<pkg>`, `quitar_app:<pkg>`
+- Requires `google-services.json` in `android-app/app/` and Firebase deps enabled in `build.gradle.kts`
+- Until Firebase is configured, `handleCommand()` can still be invoked from WebSocket flow
+
+**3. Lock Screen Overlay** - `lock/LockScreenManager.kt`
+- Uses `WindowManager` + `TYPE_APPLICATION_OVERLAY` to draw a full-screen view above all apps
+- Shows "Tiempo agotado" message and instructions to contact caregiver
+- Blocks BACK, HOME, and APP_SWITCH key events
+- Requires `SYSTEM_ALERT_WINDOW` permission (manually granted)
+- Layout: `res/layout/overlay_lock_screen.xml`
+
+**4. Battery Optimization Bypass** - `util/BatteryOptimizationHelper.kt`
+- `isIgnoringBatteryOptimizations()` checks if CareGuard is in the battery whitelist
+- `requestIgnoreBatteryOptimizations()` opens the system dialog to whitelist the app
+- Falls back to general battery settings if direct dialog is unavailable
+- Critical for keeping WebSocket and Accessibility services alive on Doze mode
 
 ## External Dependencies
 

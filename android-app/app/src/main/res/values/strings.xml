@@ -20,4 +20,7 @@
     <string name="permissions_notifications">Notificaciones para mantener el servicio activo</string>
     <string name="btn_grant_permissions">Conceder Permisos</string>
     <string name="btn_continue">Continuar</string>
+    <string name="accessibility_description">CareGuard usa este servicio para detectar las apps que el adulto mayor abre y bloquear las apps prohibidas configuradas por el cuidador.</string>
+    <string name="lock_title">Tiempo agotado</string>
+    <string name="lock_message">Por favor contacte a su cuidador para desbloquear el dispositivo.</string>
 </resources>

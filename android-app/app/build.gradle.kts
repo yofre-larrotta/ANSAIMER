@@ -2,6 +2,11 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.serialization")
+    // Para activar Firebase Cloud Messaging:
+    //   1. Crea un proyecto en https://console.firebase.google.com
+    //   2. Descarga google-services.json y colocalo en android-app/app/
+    //   3. Descomenta la siguiente linea
+    // id("com.google.gms.google-services")
 }
 
 android {
@@ -72,7 +77,12 @@ dependencies {
     
     // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
-    
+
+    // Firebase Cloud Messaging (control remoto del cuidador).
+    // Descomenta cuando agregues google-services.json:
+    // implementation(platform("com.google.firebase:firebase-bom:32.7.0"))
+    // implementation("com.google.firebase:firebase-messaging-ktx")
+
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")

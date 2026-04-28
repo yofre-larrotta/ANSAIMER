@@ -17,6 +17,9 @@ class PreferencesManager(context: Context) {
         private const val KEY_PAIRED = "is_paired"
         private const val KEY_PAIRING_TOKEN = "pairing_token"
         private const val KEY_APP_HIDDEN = "is_app_hidden"
+        private const val KEY_PROHIBITED_PACKAGES = "prohibited_packages"
+        private const val KEY_LOCK_ACTIVE = "lock_active"
+        private const val KEY_FCM_TOKEN = "fcm_token"
     }
     
     private val prefs: SharedPreferences = try {
@@ -55,6 +58,21 @@ class PreferencesManager(context: Context) {
     var isAppHidden: Boolean
         get() = prefs.getBoolean(KEY_APP_HIDDEN, false)
         set(value) = prefs.edit().putBoolean(KEY_APP_HIDDEN, value).apply()
+
+    /** Lista de paquetes que el AccessibilityService debe bloquear (forzar HOME). */
+    var prohibitedPackages: Set<String>
+        get() = prefs.getStringSet(KEY_PROHIBITED_PACKAGES, emptySet()) ?: emptySet()
+        set(value) = prefs.edit().putStringSet(KEY_PROHIBITED_PACKAGES, value).apply()
+
+    /** Si esta activo, la app debe mantener la pantalla de bloqueo encima de todo. */
+    var isLockActive: Boolean
+        get() = prefs.getBoolean(KEY_LOCK_ACTIVE, false)
+        set(value) = prefs.edit().putBoolean(KEY_LOCK_ACTIVE, value).apply()
+
+    /** Token de Firebase Cloud Messaging para recibir comandos remotos. */
+    var fcmToken: String?
+        get() = prefs.getString(KEY_FCM_TOKEN, null)
+        set(value) = prefs.edit().putString(KEY_FCM_TOKEN, value).apply()
     
     fun clearAll() {
         prefs.edit().clear().apply()
